@@ -22,6 +22,8 @@ jobs:
           enable-stack: true
           cabal-update: false
       - run: stack --system-ghc --no-install-ghc --lock-file error-on-write test
+      - name: Replay packaged archive inventory checks in two locales
+        run: ./checks/archive-inventory/replay.sh
       - name: Check archive reads with a pinned SEC/EDGAR source archive
         shell: bash
         run: |

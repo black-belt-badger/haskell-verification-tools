@@ -1,0 +1,10 @@
+cabal-version: 2.4
+name: inventory-replay
+version: 0.1.0.0
+build-type: Simple
+
+executable inventory-replay
+  main-is: Main.hs
+  default-language: Haskell2010
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends: base, archive-inventory, bytestring, filepath, tar, unix, zlib

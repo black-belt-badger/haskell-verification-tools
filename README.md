@@ -16,6 +16,10 @@ library and exercise process diagnostics, timeouts and descendant cleanup.
 [archive-read-check](archive-read-check/README.md) verifies the byte budget
 of the SEC/EDGAR source archive review commands.
 
+[archive-inventory](archive-inventory/README.md) compares decoded members
+with expected paths, SHA-256 digests and optional executable flags. The
+caller supplies a bounded reader and retains its extraction policy.
+
 [python-guard](python-guard/README.md) compares Python commands and files in
 the Git index and release archives with a consumer-owned baseline and its
 target-branch version. Run `stack --lock-file error-on-write test python-guard`

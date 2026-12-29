@@ -1,0 +1,17 @@
+name: archive-inventory
+version: 0.1.0.0
+synopsis: Compare source archive members with independent file inventories
+extra-source-files: README.md
+ghc-options: -Wall -Wcompat
+dependencies:
+  - base >= 4.20 && < 5
+  - bytestring
+library:
+  source-dirs: src
+  exposed-modules: Verification.Archive.Inventory
+  dependencies: [containers, cryptohash-sha256, filepath]
+tests:
+  inventory-tests:
+    main: Main.hs
+    source-dirs: test
+    dependencies: [archive-inventory]
