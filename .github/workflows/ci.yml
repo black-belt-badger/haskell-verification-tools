@@ -47,3 +47,15 @@ jobs:
           top=$(basename "$archive" .tar.gz)
           stack --system-ghc --no-install-ghc --lock-file error-on-write run check-archive-reads -- \
             "$fixture/review-archive" "$fixture/source" "$top" "$fixture/inventory" "$archive"
+      - name: Inventory the pinned checkout and its Cabal archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/archive-read-fixture"
+          stack --system-ghc --no-install-ghc --lock-file error-on-write run python-guard -- \
+            inventory "$fixture/source" --archive cabal "$fixture"/*.tar.gz > "$fixture/python.jsonl"
+          jq -se '
+            (map(select(.category == "Source")) | length == 3) and
+            (map(select(.category == "Shipped" and .key.artifact == "cabal")) | length == 3) and
+            (map(select(.key.path == "ci/Verify.hs" and .key.caller == "callProcess")) | length == 1)
+          ' "$fixture/python.jsonl"

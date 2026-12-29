@@ -1,0 +1,61 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           python-guard
+version:        0.1.0.0
+synopsis:       Check project Python dependencies against a reviewed Git baseline
+build-type:     Simple
+extra-source-files:
+    README.md
+
+executable python-guard
+  main-is: Main.hs
+  other-modules:
+      Guard
+      Inventory
+      Scan
+      Paths_python_guard
+  hs-source-dirs:
+      app
+      src
+  ghc-options: -Wall -Wcompat -Werror -threaded
+  build-depends:
+      aeson
+    , base
+    , bytestring
+    , containers
+    , filepath
+    , process
+    , tar
+    , text
+    , zlib
+  default-language: Haskell2010
+
+test-suite guard-tests
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      Guard
+      Inventory
+      Scan
+      Paths_python_guard
+  hs-source-dirs:
+      test
+      src
+  ghc-options: -Wall -Wcompat -Werror -threaded
+  build-depends:
+      aeson
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , process
+    , tar
+    , temporary
+    , text
+    , zlib
+  default-language: Haskell2010
