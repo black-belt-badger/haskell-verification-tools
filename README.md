@@ -15,3 +15,8 @@ library and exercise process diagnostics, timeouts and descendant cleanup.
 
 [archive-read-check](archive-read-check/README.md) verifies the byte budget
 of the SEC/EDGAR source archive review commands.
+
+[python-guard](python-guard/README.md) compares Python commands and files in
+the Git index and release archives with a consumer-owned baseline and its
+target-branch version. Run `stack --lock-file error-on-write test python-guard`
+to exercise the scanner and the Git and archive regression tests.
