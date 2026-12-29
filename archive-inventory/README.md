@@ -83,8 +83,10 @@ The replay script exports two fixed public inputs into temporary directories.
 | [Hekate](https://github.com/black-belt-badger/hekate/tree/b45c749f5b9c18e4f03d74bfe86180056cdfd41f/packaging/inventory) | Four checked-in inventories and original source bytes | Shared 14, client 11, server 12 and Triage 11 files |
 
 Each archive passes its source comparison and an independent GNU
-`sha256sum` check. The replay rejects changed compressed bytes, repeated
-or missing ledger rows, missing or changed files, duplicates, FIFOs,
+`sha256sum` check. The fixture accepts GNU text and binary markers for its
+unescaped paths. It rejects malformed rows and requires exactly one digest
+per requested archive even when markers differ. The replay also rejects
+changed compressed bytes, missing or changed files, duplicates, FIFOs,
 symbolic and hard links, unlisted files and traversal. It rewrites and
 rereads the tar for member controls. Triage's executable checkout script
 ships without execute bits. A second fixture gives its non-executable

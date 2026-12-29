@@ -74,6 +74,10 @@ archive file = do
     (recorded file ledger)
   require "repeated digest" (recorded file (ledger ++ ledger) == Nothing)
   require "missing digest" (recorded file [] == Nothing)
+  let binary = show digest ++ " *" ++ file
+  require "binary marker" (recorded file [binary] == Just digest)
+  require "mixed markers" (recorded file (binary : ledger) == Nothing)
+  require "short duplicate" (recorded file (("abc  " ++ file) : ledger) == Nothing)
   expect "archive digest" [] (checkDigest file digest raw)
   let changed = B.snoc raw 0
   expect "changed archive" [Problem file (DigestMismatch digest (sha256 changed))]
@@ -83,15 +87,28 @@ archive file = do
   decode expanded
 
 recorded :: FilePath -> [String] -> Maybe SHA256
-recorded file ledger = case [take 64 row | row <- ledger, drop 64 row == "  " ++ file] of
-  [hex] -> parseSHA256 hex
-  _ -> Nothing
+recorded file ledger = do
+  -- Parse before selecting the filename. A malformed second record must
+  -- never disappear merely because its digest has the wrong width.
+  rows <- traverse parseRow ledger
+  case [digest | (name, digest) <- rows, name == file] of
+    [digest] -> Just digest
+    _ -> Nothing
+  where
+    parseRow row = case splitAt 64 row of
+      (hex, ' ':marker:name) | marker `elem` " *" && validPath name -> do
+        digest <- parseSHA256 hex
+        pure (name, digest)
+      _ -> Nothing
 
 decode :: L.ByteString -> IO [Tar.Entry]
-decode bytes = do
-  entries <- either (fail . show) pure (Tar.foldEntries (fmap . (:)) (Right []) Left (Tar.read bytes))
-  require "fixture entry limit" (length entries <= 256)
-  pure entries
+decode = collect (256 :: Int) . Tar.read
+  where
+    collect _ Tar.Done = pure []
+    collect _ (Tar.Fail err) = fail (show err)
+    collect 0 (Tar.Next _ _) = fail "fixture entry limit"
+    collect remaining (Tar.Next entry rest) =
+      (entry :) <$> collect (remaining - 1) rest
 
 pathOf :: Tar.Entry -> FilePath
 pathOf = Entry.fromTarPathToPosixPath . Entry.entryTarPath

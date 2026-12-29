@@ -4,8 +4,11 @@ set -euo pipefail
 umask 022
 root=$(cd -P "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
+work=$(cd -P -- "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+# Discover the isolated consumer and fixture projects in their own directories.
+unset STACK_YAML
 stack=(stack --system-ghc --no-install-ghc --lock-file error-on-write)
 mkdir consumer cabal stack
 cp "$root/checks/archive-inventory/"{Main.hs,inventory-replay.cabal} consumer/
