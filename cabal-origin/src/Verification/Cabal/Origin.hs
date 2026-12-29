@@ -94,6 +94,7 @@ data Receipt = Receipt
 verifyReceipt :: FilePath -> Plan -> UnitId -> IO Receipt
 verifyReceipt store plan ident = do
   u <- maybe (fail ("unknown unit " ++ ident)) pure (M.lookup ident (units plan))
+  require ("not a global store unit: " ++ ident) (storeUnit u)
   digest <- case origin u of
     LocalTar _ d -> pure d
     Git _ _ d -> pure d
@@ -118,8 +119,10 @@ verifyReceipt store plan ident = do
   check "component" (Just kind == receiptComponent (componentName c))
   compiler <- field "compilerid"
   abi <- field "compilerabi"
-  check "compiler" (compiler == compilerId plan && not (null abi)
+  check "compiler" (compiler == compilerId plan && abi == compilerAbi plan
                     && takeFileName parent == compiler ++ "-" ++ abi)
+  target <- field "platform"
+  check "platform" (target == platform plan)
   source <- field "src"
   check "source" (parseSHA256 source == Just digest)
   recorded <- field "deps"

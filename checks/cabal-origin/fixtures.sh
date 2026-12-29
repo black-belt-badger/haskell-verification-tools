@@ -37,7 +37,9 @@ for receipt in store/*/*/cabal-hash.txt; do
   cp "$receipt" "evidence/$(basename "$(dirname "$receipt")").txt"
 done
 mkdir empty
-(cd empty && test "$("$work/installed/bin/origin-probe")" = 'fresh store')
+(cd empty
+ output=$("$work/installed/bin/origin-probe")
+ test "$output" = 'fresh store')
 export_source ollama-demo ca6f95efc8d20a44f800bfa1f03cccb8a7796c8a
 export_source sec-edgar-client 061e63193e21484027085b337c7b46586a2c84af
 export_source sec-edgar-demo e16362cafa19152b49a1c23ca4ab2306513f94f1

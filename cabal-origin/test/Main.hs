@@ -36,15 +36,16 @@ swap old new = go
     go [] = error ("missing fixture token " ++ old)
 
 document :: [String] -> String
-document rows = "{\"cabal-version\":\"3.16.1.0\",\"compiler-id\":\"ghc-9.10.3\",\"install-plan\":[" ++
+document rows = "{\"cabal-version\":\"3.16.1.0\",\"compiler-id\":\"ghc-9.10.3\"," ++
+  "\"compiler-abi\":\"abcd\",\"arch\":\"x86_64\",\"os\":\"linux\",\"install-plan\":[" ++
   intercalate "," rows ++ "]}"
 
 baseUnit, tool, app, fixture :: String
 baseUnit = "{\"type\":\"pre-existing\",\"id\":\"base\",\"pkg-name\":\"base\",\"pkg-version\":\"4.20\",\"depends\":[]}"
-tool = "{\"type\":\"configured\",\"id\":\"tool\",\"pkg-name\":\"generator\",\"pkg-version\":\"1\"," ++
+tool = "{\"type\":\"configured\",\"style\":\"local\",\"id\":\"tool\",\"pkg-name\":\"generator\",\"pkg-version\":\"1\"," ++
   "\"pkg-src\":{\"type\":\"local\",\"path\":\"/tools\"},\"components\":{" ++
   "\"exe:gen\":{\"depends\":[\"base\"],\"exe-depends\":[]},\"lib\":{\"depends\":[],\"exe-depends\":[]}}}"
-app = "{\"type\":\"configured\",\"id\":\"app\",\"pkg-name\":\"demo\",\"pkg-version\":\"1\"," ++
+app = "{\"type\":\"configured\",\"style\":\"local\",\"id\":\"app\",\"pkg-name\":\"demo\",\"pkg-version\":\"1\"," ++
   "\"pkg-src\":{\"type\":\"local\",\"path\":\"/project\"},\"component-name\":\"exe:demo\"," ++
   "\"depends\":[],\"exe-depends\":[\"tool\"]}"
 fixture = document [app,baseUnit,tool]
@@ -59,6 +60,7 @@ main :: IO ()
 main = do
   p <- valid fixture
   assert "version" (cabalVersion p == "3.16.1.0" && compilerId p == "ghc-9.10.3")
+  assert "target" (compilerAbi p == "abcd" && platform p == "x86_64-linux")
   (_,c) <- either fail pure (select p "demo" "exe:demo")
   assert "build tool kept separate" (S.null (depends c) && exeDepends c == S.singleton "tool")
   assert "closure" (closure p "app" == Right (S.fromList ["tool","base"]))
@@ -71,11 +73,17 @@ main = do
   bad "empty install-plan" (document [])
   bad "duplicate unit ID" (document [baseUnit,baseUnit])
   bad "missing dependency" (document [app])
-  bad "cyclic" (document [baseUnit,app,swap "[\"base\"]" "[\"app\"]" tool])
+  bad "cyclic" (document [baseUnit,app,swap "[\"base\"]" "[\"tool\"]" tool])
+  bad "expected library" (document [baseUnit,app,swap "[\"base\"]" "[\"app\"]" tool])
+  bad "expected executable" (document [baseUnit,tool,swap "[\"tool\"]" "[\"base\"]" app])
   bad "conflicting origins" (document [baseUnit,tool,app,swap "/project" "/elsewhere" (swap "\"app\"" "\"other\"" app)])
   forM_ [("3.16.1.0","4.0","unsupported cabal-version"),
          ("configured","unknown","unsupported unit type"),
-         ("local","remote-tar","unsupported source"),
+         ("\"type\":\"local\"","\"type\":\"remote-tar\"","unsupported source"),
+         ("compiler-abi","omitted","compiler-abi"),
+         ("\"os\"","\"omitted\"","os"),
+         ("\"style\":\"local\"","\"style\":\"unknown\"","unsupported style"),
+         ("\"exe:gen\":{","\"exe:gen\":{\"pkg-src\":{},","conflicting field"),
          ("/project","relative","absolute path"),
          ("\"exe:demo\"","\"bogus\"","unsupported component"),
          ("\"id\":\"app\"","\"id\":\"../escape\"","identifier"),

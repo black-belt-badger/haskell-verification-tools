@@ -6,6 +6,7 @@ import Control.Monad (forM_, unless, void)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
 import Data.List (isInfixOf, isPrefixOf)
+import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import System.Directory
 import System.FilePath
@@ -26,6 +27,12 @@ reject reason action = do
 target :: Plan -> String -> String -> IO (Unit, Component)
 target plan pkg component = either fail pure (select plan pkg component)
 
+fixture :: String -> IO Plan
+fixture name = do
+  p <- readPlan ("evidence" </> name <.> "json")
+  require ("unexpected compiler in " ++ name) (compilerId p == "ghc-9.10.3")
+  pure p
+
 edge :: Component -> Unit -> IO ()
 edge c u = require ("missing edge to " ++ unitId u) (S.member (unitId u) (depends c))
 
@@ -43,9 +50,9 @@ release u version source descriptor = do
   reject "source digest" (verifyOrigin u version (FromHackage uri (sha256 B.empty) (pin descriptor)))
   reject "unexpected source type" (verifyOrigin u version (FromArchive "candidate" (pin source)))
 
-ollama :: IO ()
-ollama = do
-  p <- readPlan "evidence/ollama.json"
+-- Both plans must exercise the same consuming graph and pinned client.
+ollamaGraph :: Plan -> IO Unit
+ollamaGraph p = do
   (cli, app) <- target p "ollama-demo" "exe:ollama-demo"
   (spec, tests) <- target p "ollama-demo" "test:spec"
   (flow, workflow) <- target p "ollama-demo" "lib:demo-workflows"
@@ -57,15 +64,21 @@ ollama = do
   edge public api
   require "spec CLI build tool" (S.member (unitId cli) (exeDepends tests))
   forM_ [cli,spec,flow] $ \u -> void (verifyOrigin u "0.1.1.0" (FromCheckout "ollama-demo"))
-  release api "0.1.3.0" "82e4d4c321d8182dc9939a942cbc789d85537b2bc19a8bd97284ede10ac62ac4"
-    "5a446f9d94931a4de334c82f3771fa5bbea5b226f4284087f653a8dfbe420f6d"
   release client "0.1.0.0" "edac0535f44b612b598120916f911c9de9d4bbbf6c1ad810a0856437e94272dd"
     "a5071759e9afd8b53cb4ef202fe252e09974fb8fd7c5844d0a97f0d15fa5395a"
+  pure api
+
+ollama :: IO ()
+ollama = do
+  api <- fixture "ollama" >>= ollamaGraph
+  release api "0.1.3.0" "82e4d4c321d8182dc9939a942cbc789d85537b2bc19a8bd97284ede10ac62ac4"
+    "5a446f9d94931a4de334c82f3771fa5bbea5b226f4284087f653a8dfbe420f6d"
   putStrLn "PASS Ollama Demo release origins, component edges, tools and revision controls"
-  replacement <- readPlan "evidence/candidate.json"
-  (candidate, _) <- target replacement "ollama-api" "lib"
-  (_, selected) <- target replacement "ollama-client" "lib"
-  edge selected candidate
+  replacement <- fixture "candidate"
+  candidate <- ollamaGraph replacement
+  (client,_) <- target replacement "ollama-client" "lib"
+  let stale = M.adjust (\u -> u { origin = origin api }) (unitId client) (units replacement)
+  reject "source digest" (ollamaGraph replacement { units = stale })
   let archive = "replacement/ollama-api-0.1.3.0.tar.gz"
       expected = FromArchive archive (pin "de18e30528b27f40c7040d268ad8aaa222453afea787b7f3ab7cdcc630fdcbc5")
       check = verifyOrigin candidate "0.1.3.0" expected
@@ -85,26 +98,39 @@ secRelease api client = do
   release client "0.1.0.0" "5afaf652d9fdf69831f6c9ba45e579044671cf1d38e7723d6c74c7b685ab3976"
     "3de707a123e699a3be1732236c4b572f7a4d0fe025270c76da5068d577bca416"
 
-filing :: FilePath -> IO ()
-filing file = do
-  p <- readPlan ("evidence" </> file <.> "json")
-  (app, mainExe) <- target p "filing-replay" "exe:filing-replay"
+secGraph :: Plan -> Component -> IO (Unit, Unit)
+secGraph p mainExe = do
   (api, _) <- target p "sec-edgar-api" "lib"
   (client, public) <- target p "sec-edgar-client" "lib"
   (internal, private) <- target p "sec-edgar-client" "lib:client-internal"
-  void (verifyOrigin app "0.1.0.0" (FromCheckout "sec-edgar-client/examples/downstream"))
   mapM_ (edge mainExe) [api,client]
   require "direct private dependency" (S.notMember (unitId internal) (depends mainExe))
   edge public internal
   edge private api
+  forM_ [api,client] $ \selected ->
+    forM_ (M.elems (units p)) $ \u ->
+      require ("conflicting selection for " ++ packageName selected)
+        (packageName u /= packageName selected ||
+          (origin u == origin selected && packageVersion u == packageVersion selected))
+  pure (api,client)
+
+filing :: FilePath -> IO ()
+filing file = do
+  p <- fixture file
+  (app, mainExe) <- target p "filing-replay" "exe:filing-replay"
+  void (verifyOrigin app "0.1.0.0" (FromCheckout "sec-edgar-client/examples/downstream"))
+  (api,client) <- secGraph p mainExe
   reachable <- either fail pure (closure p (unitId app))
+  (internal, _) <- target p "sec-edgar-client" "lib:client-internal"
   require "private unit absent from closure" (S.member (unitId internal) reachable)
-  require "client disagreement" (origin client == origin internal && packageVersion client == packageVersion internal)
   if file == "filing" then secRelease api client else
-    forM_ [(api,"8add567aad7d500335524f9a0f35ea761e9e9bc7"),
-           (client,"58b354eee58c0c5c11260df798d261ce42b13418")] $ \(u,rev) -> do
+    forM_ [(api,"8add567aad7d500335524f9a0f35ea761e9e9bc7",
+            "ef8d882d28ba9169a54f6929b74a31ac632f31a5c4d0c6c8a01f0f66fd11086d"),
+           (client,"58b354eee58c0c5c11260df798d261ce42b13418",
+            "bd0ed4c43e820437fb61f2e3c392a559ba961ab11b3267ed4ad61a39af73a531")] $ \(u,rev,digest) -> do
       let url = "https://github.com/black-belt-badger/" ++ packageName u ++ ".git"
-      void (verifyOrigin u "0.1.0.0" (FromGit url rev))
+      observed <- verifyOrigin u "0.1.0.0" (FromGit url rev)
+      require "Git source digest" (observed == Git url rev (pin digest))
       reject "Git revision" (verifyOrigin u "0.1.0.0" (FromGit url (replicate 40 'a')))
   putStrLn ("PASS SEC filing-replay " ++ (if file == "git" then "Git" else "Hackage") ++
             " origins, private boundary and closure")
@@ -117,7 +143,7 @@ staged dir pkg version = do
       original = dir </> file
       copy = dir </> "build/sdist" </> file
   digest <- sha256 <$> B.readFile original
-  plan <- readPlan ("evidence" </> dir <.> "json")
+  plan <- fixture dir
   (lib, _) <- target plan pkg "lib"
   (exe, c) <- target plan pkg ("exe:" ++ pkg)
   edge c lib
@@ -134,6 +160,12 @@ installed = do
   let store = "store" </> compiler
   void (verifyReceipt store p (unitId lib))
   receipt <- verifyReceipt store p (unitId exe)
+  -- Keep the real receipt and store untouched. Change only the plan side.
+  let verify plan = verifyReceipt store plan (unitId exe)
+      local = M.adjust (\u -> u { storeUnit = False }) (unitId exe) (units p)
+  reject "receipt compiler" (verify p { compilerAbi = "wrong" })
+  reject "receipt platform" (verify p { platform = "other-linux" })
+  reject "not a global store unit" (verify p { units = local })
   binary <- verifyBinary (store </> unitId exe) c
   digest <- sha256 <$> B.readFile binary
   void (verifyFile "installed/bin/origin-probe" digest)
@@ -151,6 +183,8 @@ installed = do
            ("package",edit "pkgid:" "pkgid: unrelated-1.0"),
            ("component",edit "component:" "component: ComponentLib"),
            ("compiler",edit "compilerid:" "compilerid: ghc-9.8.4"),
+           ("compiler",edit "compilerabi:" "compilerabi: wrong"),
+           ("platform",edit "platform:" "platform: other-linux"),
            ("source",edit "src:" ("src: " ++ show (sha256 B.empty))),
            ("hash",C.init raw), ("missing or repeated",C.empty),
            ("missing or repeated",raw <> C.pack "deps: stale\n")] $
@@ -164,8 +198,11 @@ main = do
   installed
   ollama
   mapM_ filing ["filing","git"]
-  (p,_,_,_) <- staged "demo" "sec-edgar-demo" "0.1.0.0"
-  (api,_) <- target p "sec-edgar-api" "lib"
-  (client,_) <- target p "sec-edgar-client" "lib"
+  (p,_,_,mainExe) <- staged "demo" "sec-edgar-demo" "0.1.0.0"
+  (api,client) <- secGraph p mainExe
   secRelease api client
+  (internal,_) <- target p "sec-edgar-client" "lib:client-internal"
+  let changed = M.adjust (\u -> u { packageVersion = "0.2" }) (unitId internal) (units p)
+  reject "conflicting selection" (secGraph p { units = changed } mainExe)
+  reject "missing edge" (secGraph p mainExe { depends = S.delete (unitId client) (depends mainExe) })
   putStrLn "PASS SEC Demo staged install plan and released dependencies"

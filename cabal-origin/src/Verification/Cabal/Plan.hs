@@ -1,13 +1,13 @@
 {-# LANGUAGE OverloadedStrings #-}
 -- | Read strict Cabal 3.16 plan evidence. No solver or package database IO.
 module Verification.Cabal.Plan
-  ( Plan, cabalVersion, compilerId, units, readPlan, decodePlan
-  , Unit, UnitId, unitId, packageName, packageVersion, origin, components
+  ( Plan, cabalVersion, compilerId, compilerAbi, platform, units, readPlan, decodePlan
+  , Unit, UnitId, unitId, packageName, packageVersion, origin, components, storeUnit
   , Component, componentName, depends, exeDepends, binFile
   , Origin(..), SHA256, parseSHA256, sha256, select, closure
   ) where
 
-import Control.Monad (unless, when)
+import Control.Monad (forM_, unless, when)
 import Data.Aeson (Object, (.:), (.:!), withObject)
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KM
@@ -25,12 +25,13 @@ import Verification.Cabal.JSON (uniqueJSON)
 type UnitId = String
 
 data Plan = Plan
-  { cabalVersion :: String, compilerId :: String, units :: M.Map UnitId Unit }
+  { cabalVersion :: String, compilerId :: String, compilerAbi :: String
+  , platform :: String, units :: M.Map UnitId Unit }
   deriving (Eq, Ord, Show)
 
 data Unit = Unit
   { unitId :: UnitId, packageName :: String, packageVersion :: String
-  , origin :: Origin, components :: [Component]
+  , origin :: Origin, components :: [Component], storeUnit :: Bool
   } deriving (Eq, Ord, Show)
 
 data Component = Component
@@ -59,6 +60,9 @@ parsePlan o = do
   version <- o .: "cabal-version"
   unless ("3.16." `isPrefixOf` version && dotted version) (fail "unsupported cabal-version")
   compiler <- o .: "compiler-id" >>= identifier
+  abi <- o .: "compiler-abi" >>= identifier
+  arch <- o .: "arch" >>= identifier
+  os <- o .: "os" >>= identifier
   rows <- o .: "install-plan" >>= mapM (withObject "unit" parseUnit)
   let table = M.fromList [(unitId u, u) | u <- rows]
       sources = M.fromListWith S.union
@@ -70,12 +74,18 @@ parsePlan o = do
   case M.keys (M.filter ((> 1) . S.size) sources) of
     key:_ -> fail ("conflicting origins or revisions for " ++ show key)
     [] -> pure ()
-  case S.lookupMin (S.unions (map children rows) S.\\ M.keysSet table) of
-    Just missing -> fail ("missing dependency " ++ missing)
-    Nothing -> pure ()
+  -- The store receipt combines library and tool IDs in a single list.
+  -- Validate the two kinds before taking their union.
+  let check kind accepts key = case M.lookup key table of
+        Nothing -> fail ("missing dependency " ++ key)
+        Just u -> unless (any (accepts . componentName) (components u))
+          (fail ("expected " ++ kind ++ " dependency " ++ key))
+  forM_ (concatMap components rows) $ \c -> do
+    mapM_ (check "library" (\n -> n == "lib" || "lib:" `isPrefixOf` n)) (depends c)
+    mapM_ (check "executable" ("exe:" `isPrefixOf`)) (exeDepends c)
   case [xs | CyclicSCC xs <- stronglyConnComp edges] of
     xs:_ -> fail ("cyclic dependencies " ++ show xs)
-    [] -> pure (Plan version compiler table)
+    [] -> pure (Plan version compiler abi (arch ++ "-" ++ os) table)
 
 identifier :: String -> Parser String
 identifier s
@@ -101,28 +111,31 @@ parseUnit o = do
   version <- o .: "pkg-version"
   unless (dotted version) (fail "invalid pkg-version")
   kind <- o .: "type" :: Parser String
-  (src, cs) <- case kind of
+  (src, cs, global) <- case kind of
     "pre-existing" -> do
       forbid o ["pkg-src", "pkg-src-sha256", "pkg-cabal-sha256", "component-name",
-                "components", "exe-depends", "bin-file"]
+                "components", "exe-depends", "bin-file", "style"]
       ds <- dependencies o "depends"
-      pure (PreExisting, [Component "lib" ds S.empty Nothing])
+      pure (PreExisting, [Component "lib" ds S.empty Nothing], False)
     "configured" -> do
+      style <- o .: "style" :: Parser String
+      unless (style `elem` ["global", "local", "inplace"]) (fail ("unsupported style " ++ style))
       src <- o .: "pkg-src" >>= withObject "pkg-src" (parseSource o)
       cs <- if KM.member "components" o then do
           forbid o ["component-name", "depends", "exe-depends", "bin-file"]
           parts <- o .: "components" :: Parser Object
           when (KM.null parts) (fail "empty components")
           let nested key part = do
-                forbid part ["component-name", "components"]
+                forbid part ["component-name", "components", "id", "pkg-name", "pkg-version",
+                             "pkg-src", "pkg-src-sha256", "pkg-cabal-sha256", "type", "style"]
                 parseComponent (Key.toString key) part
           mapM (\(key,v) -> withObject "component" (nested key) v) (KM.toList parts)
         else do
           target <- o .: "component-name"
           (:[]) <$> parseComponent target o
-      pure (src, cs)
+      pure (src, cs, style == "global")
     _ -> fail ("unsupported unit type " ++ kind)
-  pure (Unit ident name version src cs)
+  pure (Unit ident name version src cs global)
 
 parseComponent :: String -> Object -> Parser Component
 parseComponent name o = do
