@@ -1,0 +1,52 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           cabal-origin
+version:        0.1.0.0
+synopsis:       Inspect Cabal build plans and verify installed package origins
+build-type:     Simple
+extra-source-files:
+    README.md
+
+library
+  exposed-modules:
+      Verification.Cabal.Plan
+      Verification.Cabal.Origin
+  other-modules:
+      Verification.Cabal.JSON
+      Paths_cabal_origin
+  hs-source-dirs:
+      src
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends:
+      aeson ==2.2.*
+    , archive-inventory
+    , base >=4.20 && <5
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , unix
+  default-language: Haskell2010
+
+test-suite origin-tests
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      Paths_cabal_origin
+  hs-source-dirs:
+      test
+  ghc-options: -Wall -Wcompat -Werror -threaded
+  build-depends:
+      base >=4.20 && <5
+    , bytestring
+    , cabal-origin
+    , containers
+    , directory
+    , filepath
+    , temporary
+    , unix
+  default-language: Haskell2010
