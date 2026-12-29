@@ -1,8 +1,8 @@
 module Main (main) where
 
 import Control.Concurrent.Async (concurrently)
-import Control.Exception (bracket)
-import Control.Monad (forM, forM_, unless)
+import Control.Exception (bracket, finally, onException)
+import Control.Monad (forM, forM_, unless, void)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BSC
 import qualified Data.ByteString.Lazy as LBS
@@ -14,11 +14,14 @@ import System.Directory
 import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode(..), die)
 import System.FilePath ((</>))
-import System.IO (BufferMode(NoBuffering), IOMode(..), hClose, hGetContents', hPutStr, hSetBuffering, hSetEncoding, utf8, withBinaryFile, withFile)
-import System.IO.Temp (withSystemTempDirectory)
+import System.IO (BufferMode(NoBuffering), IOMode(..), hClose, hGetContents', hPutStr, hSetBuffering, hSetEncoding, readFile', utf8, withBinaryFile, withFile)
+import System.IO.Error (catchIOError, isDoesNotExistError)
+import System.IO.Temp (withSystemTempDirectory, withTempFile)
 import System.Posix.Files (createNamedPipe)
-import System.Posix.IO (OpenMode(ReadWrite), defaultFileFlags, fdToHandle, openFd)
-import System.Process (CreateProcess(..), proc, readCreateProcessWithExitCode)
+import System.Posix.IO (OpenFileFlags(cloexec), OpenMode(ReadWrite, WriteOnly), closeFd, defaultFileFlags, fdToHandle, openFd)
+import System.Posix.Signals (sigKILL, signalProcessGroup)
+import System.Process
+  ( CreateProcess(..), StdStream(..), createProcess, getPid, proc, waitForProcess )
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
@@ -56,18 +59,37 @@ withVariables overrides inherited =
 
 type Run = (ExitCode, String, String)
 
-runCommand :: CreateProcess -> IO Run
-runCommand command = readCreateProcessWithExitCode command ""
+-- Spool each stream to a file so cleanup never waits on inherited pipes.
+-- Like the Quint runner, each invocation owns a process group.
+runCommand :: FilePath -> CreateProcess -> IO Run
+runCommand work command =
+  withTempFile work "command.stdout" $ \stdoutPath stdoutHandle ->
+    withTempFile work "command.stderr" $ \stderrPath stderrHandle -> do
+      let spec = command
+            { std_in = NoStream, std_out = UseHandle stdoutHandle, std_err = UseHandle stderrHandle
+            , create_group = True }
+          start = do
+            (_, _, _, child) <- createProcess spec
+            pid <- getPid child
+            pure (child, pid)
+          stop (child, pid) =
+            let killGroup group = signalProcessGroup sigKILL group `catchIOError` \err ->
+                  unless (isDoesNotExistError err) (ioError err)
+            in mapM_ killGroup pid `finally` void (waitForProcess child)
+      status <- bracket start stop (waitForProcess . fst)
+      hClose stdoutHandle
+      hClose stderrHandle
+      (,,) status <$> readFile' stdoutPath <*> readFile' stderrPath
 
-commandSucceeded :: String -> CreateProcess -> IO String
-commandSucceeded description command = do
-  (status, out, err) <- bounded description (runCommand command)
+commandSucceeded :: FilePath -> String -> CreateProcess -> IO String
+commandSucceeded work description command = do
+  (status, out, err) <- bounded description (runCommand work command)
   require (status == ExitSuccess) (description ++ " failed: " ++ err)
   pure out
 
-digest :: FilePath -> IO String
-digest path = do
-  output <- commandSucceeded "archive digest" (proc "sha256sum" ["--zero", "--", path])
+digest :: FilePath -> FilePath -> IO String
+digest work path = do
+  output <- commandSucceeded work "archive digest" (proc "sha256sum" ["--zero", "--", path])
   case words output of
     checksum : _ -> pure checksum
     _ -> die "Missing archive digest"
@@ -86,13 +108,17 @@ atLimit archive target = do
   actual <- getFileSize target
   require (actual == compressedLimit) "Incorrect exact-limit fixture size"
 
-feedFifo :: CreateProcess -> FilePath -> FilePath -> IO (Run, BS.ByteString)
-feedFifo command fifo boundary = do
+feedFifo :: FilePath -> CreateProcess -> FilePath -> FilePath -> IO (Run, BS.ByteString)
+feedFifo work command fifo boundary = do
   createNamedPipe fifo 0o600
   -- The read/write keeper prevents early EOF and retains unread bytes after the reviewer exits.
-  bracket (openFd fifo ReadWrite defaultFileFlags >>= fdToHandle) hClose $ \keeper ->
+  let withFifoHandle mode = bracket
+        (do fd <- openFd fifo mode defaultFileFlags {cloexec = True}
+            fdToHandle fd `onException` closeFd fd)
+        hClose
+  withFifoHandle ReadWrite $ \keeper ->
     bounded "feeding and reviewing FIFO" $ do
-      let feed = withBinaryFile fifo WriteMode $ \writer -> do
+      let feed = withFifoHandle WriteOnly $ \writer -> do
             hSetBuffering writer NoBuffering
             withBinaryFile boundary ReadMode $ \input ->
               let pump = do
@@ -100,15 +126,15 @@ feedFifo command fifo boundary = do
                     unless (BS.null chunk) (BS.hPut writer chunk >> pump)
               in pump
             BS.hPut writer oversizedTail
-      (_, result) <- concurrently feed (runCommand command)
+      (_, result) <- concurrently feed (runCommand work command)
       unread <- BS.hGetNonBlocking keeper (BS.length oversizedTail)
       pure (result, unread)
 
-measureRegular :: CreateProcess -> [(String, String)] -> FilePath -> FilePath -> IO (Run, Integer, Integer)
-measureRegular command environment source probe = do
+measureRegular :: FilePath -> CreateProcess -> [(String, String)] -> FilePath -> FilePath -> IO (Run, Integer, Integer)
+measureRegular work command environment source probe = do
   let variables = [("LD_PRELOAD", probe), ("MEASURE_READ_PATH", source)]
   result@(_, _, err) <- bounded "measuring regular archive reads" $
-    runCommand command {env = Just (withVariables variables environment)}
+    runCommand work command {env = Just (withVariables variables environment)}
   let measurement prefix = case mapMaybe (stripPrefix prefix) (lines err) of
         [value] -> readMaybe value
         _ -> Nothing
@@ -131,10 +157,10 @@ runChecks inputs work = do
   atLimit (sourceArchive inputs) boundary
   copyFile boundary oversized
   BS.appendFile oversized oversizedTail
-  boundaryDigest <- digest boundary
-  oversizedDigest <- digest oversized
+  boundaryDigest <- digest work boundary
+  oversizedDigest <- digest work oversized
   cSource <- getDataFileName "cbits/archive-io-count.c"
-  _ <- commandSucceeded "building archive read probe" $
+  _ <- commandSucceeded work "building archive read probe" $
     proc "cc" ["-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", cSource, "-o", probe, "-ldl"]
   contents <- withFile (inventoryPath inputs) ReadMode $ \input -> do
     hSetEncoding input utf8
@@ -164,7 +190,7 @@ runChecks inputs work = do
         review = command mode
         oversizedDiagnostic = "Oversized compressed archive"
         measure source checksum target =
-          measureRegular (review source checksum target) environment source probe
+          measureRegular work (review source checksum target) environment source probe
 
     let accepted = stage "-accepted"
     ((status, _, err), consumed, unread) <- measure boundary boundaryDigest accepted
@@ -186,7 +212,7 @@ runChecks inputs work = do
 
     let fifo = stage ".fifo"
         fifoStage = stage "-refused"
-    (fifoResult, rest) <- feedFifo (review fifo oversizedDigest fifoStage) fifo boundary
+    (fifoResult, rest) <- feedFifo work (review fifo oversizedDigest fifoStage) fifo boundary
     refused (name ++ " FIFO oversized") oversizedDiagnostic fifoStage fifoResult
     let fifoUnread = fromIntegral (BS.length rest)
     streamed <- report (name ++ " FIFO oversized: refused") (compressedLimit + tailSize - fifoUnread)
@@ -197,7 +223,7 @@ runChecks inputs work = do
     createDirectory existing
     BS.writeFile sentinel (BSC.pack "keep")
     (existingStatus, _, existingErr) <- bounded (name ++ " existing destination") $
-      runCommand (review boundary boundaryDigest existing)
+      runCommand work (review boundary boundaryDigest existing)
     marker <- BS.readFile sentinel
     require (existingStatus /= ExitSuccess && "already exists" `isInfixOf` existingErr &&
              marker == BSC.pack "keep") (name ++ ": existing destination: " ++ existingErr)
@@ -206,7 +232,7 @@ runChecks inputs work = do
 
   let wrongDigest = work </> "wrong-digest"
   digestResult <- bounded "bad digest" $
-    runCommand (command PrivateCopy boundary (replicate 64 '0') wrongDigest)
+    runCommand work (command PrivateCopy boundary (replicate 64 '0') wrongDigest)
   refused "wrong digest" "does not match the recorded digest" wrongDigest digestResult
   let mismatches = length (filter not (concat checks))
   putStrLn ("9 cases completed, " ++ show mismatches ++ " I/O budget mismatches")
