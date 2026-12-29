@@ -1,0 +1,95 @@
+{-# LANGUAGE CApiFFI #-}
+{-# LANGUAGE TypeApplications #-}
+module Verification.Process.Interactive
+  ( Pipes, childInput, childOutput, childError
+  , ChildTimeout(..), withChild, communicate
+  ) where
+
+import Control.Concurrent (rtsSupportsBoundThreads, threadWaitRead)
+import Control.Concurrent.Async (async, concurrently, wait)
+import Control.Exception
+import Control.Monad (unless, when)
+import qualified Data.ByteString as BS
+import Foreign.C.Error (throwErrnoIfMinus1)
+import Foreign.C.Types (CInt(..), CUInt(..))
+import System.Exit (ExitCode)
+import System.IO
+import System.IO.Error (catchIOError, isDoesNotExistError)
+import System.Posix.IO (closeFd)
+import System.Posix.Signals (sigKILL, signalProcessGroup)
+import System.Posix.Types (CPid(..), Fd(..))
+import System.Process
+import System.Timeout (timeout)
+
+-- | Binary handles valid only within 'withChild'. Input is unbuffered.
+data Pipes = Pipes
+  { childInput :: Handle
+  , childOutput :: Handle
+  , childError :: Handle
+  }
+
+-- | The interaction or the child's exit exceeded the given microseconds.
+newtype ChildTimeout = ChildTimeout Int deriving (Eq, Show)
+instance Exception ChildTimeout
+
+-- | Run an interruptible interaction and wait for exit under one deadline.
+-- Overrides the three streams and process-group settings. A nonzero exit is
+-- data. Launch and interaction exceptions propagate after cleanup.
+withChild :: Int -> CreateProcess -> (Pipes -> IO a) -> IO (ExitCode, a)
+withChild micros spec interactWith = do
+  when (micros <= 0) $ fail "withChild requires a positive deadline"
+  unless rtsSupportsBoundThreads $ fail "withChild requires -threaded"
+  mask $ \restore -> do
+    (Just input, Just output, Just err, child) <- createProcess spec
+      { std_in = CreatePipe, std_out = CreatePipe, std_err = CreatePipe
+      , create_group = True, new_session = False, delegate_ctlc = False
+      , close_fds = True }
+    -- Only this scope can reap the freshly created process.
+    Just pid <- getPid child
+    let handles = [input, output, err]
+        run = do
+          mapM_ (\h -> hSetBinaryMode h True) handles
+          hSetBuffering input NoBuffering
+          interactWith (Pipes input output err) <* hClose input
+    result <- try @SomeException $ restore $ do
+      timed <- timeout micros $ concurrently (watchLeader pid) run
+      maybe (throwIO (ChildTimeout micros)) (pure . snd) timed
+    -- Never signal a recycled group ID. Reap only after the last signal.
+    -- Attempt every finalizer, giving the original failure precedence.
+    cleanup <- mapM (try @SomeException) (killGroup pid : map hClose handles)
+    status <- try @SomeException $ do
+      -- Leave a waiter responsible for reaping even if cancellation arrives
+      -- during cleanup or the kernel delays exit beyond the cleanup budget.
+      reaper <- async (waitForProcess child)
+      code <- timeout 5000000 (wait reaper)
+      maybe (fail "withChild could not reap the child within 5 seconds") pure code
+    value <- either throwIO pure result
+    mapM_ (either throwIO pure) cleanup
+    code <- either throwIO pure status
+    pure (code, value)
+
+-- Observe exit without reaping. A descendant may still hold the write ends
+-- open, so terminate the group before waiting for the caller's EOF reads.
+watchLeader :: CPid -> IO ()
+watchLeader pid = do
+  let open = Fd <$> throwErrnoIfMinus1 "pidfd_open" (pidfdOpen pid 0)
+  bracket open closeFd threadWaitRead
+  killGroup pid
+
+foreign import capi unsafe "sys/pidfd.h pidfd_open"
+  pidfdOpen :: CPid -> CUInt -> IO CInt
+
+killGroup :: CPid -> IO ()
+killGroup pid = signalProcessGroup sigKILL pid `catchIOError` \err ->
+  unless (isDoesNotExistError err) (ioError err)
+
+-- | Write a final request, close stdin and strictly collect both remaining
+-- streams concurrently. For large or untrusted output use streaming reads.
+communicate :: Pipes -> BS.ByteString -> IO (BS.ByteString, BS.ByteString)
+communicate pipes request = snd <$> concurrently send collect
+  where
+    send = do
+      unless (BS.null request) $ BS.hPut (childInput pipes) request
+      hClose (childInput pipes)
+    collect = concurrently (BS.hGetContents (childOutput pipes))
+                           (BS.hGetContents (childError pipes))

@@ -1,0 +1,20 @@
+name: interactive-process
+version: 0.1.0.0
+synopsis: Run interactive verification children with separate pipes and a deadline
+extra-source-files: README.md
+ghc-options: -Wall -Wcompat -Werror
+dependencies:
+  - base >= 4.20 && < 5
+  - async
+  - bytestring
+  - process >= 1.6.13
+  - unix
+library:
+  source-dirs: src
+  exposed-modules: [Verification.Process.Interactive]
+tests:
+  interactive-tests:
+    main: Main.hs
+    source-dirs: test
+    ghc-options: -threaded -rtsopts
+    dependencies: [interactive-process, directory]

@@ -1,0 +1,99 @@
+# Interactive verification processes
+
+Use `Verification.Process.Interactive` in a threaded Linux verifier that must
+drive a child through stdin and inspect stdout and stderr independently.
+The [Quint runner](../quint-tlc/src/Verification/Quint/Process.hs) continues
+to use a single combined log with stdin disabled for compiler invocations.
+
+## Run from a clean checkout
+
+Use Stack 3.11.1, GHC 9.10.3 and cabal-install 3.16.1.0. The Linux runner
+needs `pidfd_open` (kernel 5.3 or later and the glibc `sys/pidfd.h` header,
+available on Ubuntu 24.04). Tests inspect `/proc`. The replay also needs
+Bash, Git, tar, gzip and public network access to build the pinned fixtures.
+
+```sh
+stack --system-ghc --no-install-ghc --lock-file error-on-write test interactive-process
+./checks/interactive-process/replay.sh
+```
+
+The local tests run a real child and use pipe events for synchronization.
+They check simultaneous 2 MiB binary writes on each output while feeding
+2 MiB into stdin, a reader paused after one byte, a preclosed reader,
+exact final diagnostics on exit 17 and automatic EOF. They also check
+launch failure, stalled reads, writes and exit, and a buffered close that
+fails both with and without a prior exception. On cancellation, timeout
+and normal exit they check that the leader was reaped and the grandchild
+is gone or dead awaiting init. The normal-exit grandchild inherits the
+pipes, so waiting for EOF before terminating it would hang.
+
+The [replay](../checks/interactive-process/replay.sh) builds a separate
+[caller](../checks/interactive-process/Main.hs) against the Cabal source
+distribution and exports both programs at exact commits. No Python runs.
+
+| Pinned input | Observed result and scope |
+| --- | --- |
+| [Hekate CancelHost](https://github.com/black-belt-badger/hekate/blob/b45c749f5b9c18e4f03d74bfe86180056cdfd41f/packaging/consumer/cancel_metadata.py) | Eight cases passed across November and July profiles, `-N1` and `-N4`. Wait for `waiting` on stderr and a listing reply on stdout before release. Cancelling the active ID yields zero effects. A different ID permits one effect and the active reply. Hekate owns the complete metadata matrix and protocol checks. |
+| [SEC/EDGAR terminal smoke](https://github.com/black-belt-badger/sec-edgar-demo/blob/e16362cafa19152b49a1c23ca4ab2306513f94f1/ci/terminal_smoke.py) | Five redirected cases passed. Help and the exact two-filing summary exit successfully with clean stderr. Invalid CIK and missing or blank user agent exit 1 with diagnostics and empty stdout. The caller supplies a minimal environment. No live SEC requests run. The PTY, key sequences and screen assertions stay in the demo. |
+
+Both need separate streams, input closure, a deadline, exit status and
+cleanup. Only Hekate needs protocol frames and a readiness barrier in the
+pipe replay. Read markers with ordinary handle operations under the same
+deadline. The helper has no knowledge of either protocol.
+
+## Use from Stack
+
+Add `interactive-process` to the verification component and link its
+executable with `-threaded`. Use a full PR head SHA for testing only.
+For adoption use the full merged commit after its push CI passes, generate
+the consumer's Stack lock, commit it and rerun with `--lock-file error-on-write`.
+
+```yaml
+extra-deps:
+  - git: https://github.com/black-belt-badger/haskell-verification-tools.git
+    commit: <full-40-character-tools-commit>
+    subdirs: [interactive-process]
+```
+
+```haskell
+import qualified Data.ByteString.Char8 as B
+import System.Process (proc)
+import Verification.Process.Interactive
+
+checkPeer executable = withChild 5000000 (proc executable []) $ \p -> do
+  marker <- B.hGetLine (childError p)
+  if marker == B.pack "ready"
+    then communicate p (B.pack "finish\n")
+    else fail ("unexpected marker " ++ show marker)
+```
+
+* `withChild` preserves the command, arguments, working directory and
+  environment. It sets up a new process group, disables session creation
+  and Ctrl-C delegation, closes unrelated descriptors and replaces all
+  three stream settings with binary pipes. Use `proc` with ordinary
+  credentials. The caller owns any handles in the original specification.
+* The positive microsecond budget starts after launch and covers the
+  interaction, input closure and leader exit. An expected nonzero status
+  is an ordinary `ExitCode`. Expiry throws `ChildTimeout`. Launch errors
+  remain `IOException`s. A callback failure or cancellation takes precedence
+  over cleanup errors. Otherwise cleanup errors propagate.
+* Keep the callback interruptible and all pipe users scoped to it. Stdin
+  starts unbuffered. Drain both outputs concurrently when either could
+  fill before a marker. `communicate` writes the last input, closes stdin
+  and strictly collects the remaining stdout and stderr concurrently.
+  It assumes output fits in memory. Use streaming reads for larger data.
+  Do not return lazy reads or leave worker threads using the handles.
+* A Linux process descriptor observes leader exit without reaping, so
+  the group ID remains reserved while inherited writers are terminated.
+  On exit, failure or cancellation the helper sends SIGKILL to the group,
+  closes the handles and reaps the direct child. Cleanup allows a separate
+  five seconds for reaping. A delayed waiter continues if that limit expires.
+  Use trusted fixtures that stay in the group. Detached processes, external
+  reapers, blocked kernel launch and uninterruptible callbacks are outside
+  this guarantee.
+
+Library dependencies are `base`, `async`, `bytestring`, `process` and `unix`.
+Tests also use `directory`. Compared with `fea52dc`, locked Stack
+`ls dependencies` grew from 108 to 109 entries, solely this local package.
+The two application builds are isolated replay costs. Neither application
+nor Quint is a dependency of the helper.

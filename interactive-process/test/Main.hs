@@ -1,0 +1,179 @@
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
+module Main where
+
+import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, yield)
+import Control.Concurrent.Async
+import Control.Exception
+import Control.Monad (unless, void)
+import qualified Data.ByteString.Char8 as B
+import System.Directory (doesDirectoryExist)
+import System.Environment (getArgs, getExecutablePath)
+import System.Exit (ExitCode(..), exitWith)
+import System.IO
+import System.IO.Error (isDoesNotExistError, isResourceVanishedError)
+import System.Posix.Process (getParentProcessID, getProcessID)
+import System.Process
+import System.Timeout (timeout)
+import Verification.Process.Interactive
+
+main :: IO ()
+main = do
+  args <- getArgs
+  exe <- getExecutablePath
+  mapM_ (\h -> hSetBuffering h NoBuffering) [stdout, stderr]
+  case args of
+    [] -> tests (\mode -> proc exe [mode])
+    ["flood"] -> do
+      concurrently_ (B.hPut stdout payload) (B.hPut stderr diagnostics)
+      B.hGetContents stdin >>= equal "request" payload
+      B.hPut stderr "last diagnostic\n"
+      exitWith (ExitFailure 17)
+    ["pause"] -> withAsync (B.hPut stdout payload) $ \writer -> do
+      B.hGetLine stdin >>= equal "pause" "paused"
+      poll writer >>= check "writer should be blocked" . maybe True (const False)
+      B.hPutStrLn stderr "pending"
+      wait writer
+      B.hPutStrLn stderr "done"
+    ["closed"] -> do
+      B.hGetLine stdin >>= equal "start" "start"
+      result <- try (B.hPut stdout "message")
+      check "broken pipe" (either isResourceVanishedError (const False) result)
+      B.hPut stderr "reader closed\n"
+      exitWith (ExitFailure 23)
+    ["no-reader"] -> hClose stdin >> B.hPutStrLn stderr "closed" >> block
+    ["tree"] -> do
+      _ <- createProcess (proc exe ["leaf"]) { std_in = NoStream }
+      B.hGetLine stdin >>= equal "finish" "exit"
+    ["leaf"] -> do
+      parent <- getParentProcessID
+      pid <- getProcessID
+      putStrLn (show parent ++ " " ++ show pid)
+      block
+    ["block"] -> block
+    ["eof"] -> B.hGetContents stdin >>= B.hPut stdout
+    _ -> fail "unknown test mode"
+  where
+    block = bracket createPipe (\(r, w) -> hClose r >> hClose w) $ \(r, _) -> void (B.hGetLine r)
+
+payload, diagnostics :: B.ByteString
+payload = B.replicate (2 * 1024 * 1024) '\255'
+diagnostics = B.replicate (B.length payload) '\0'
+
+check :: String -> Bool -> IO ()
+check label ok = unless ok (fail label)
+
+equal :: Eq a => String -> a -> a -> IO ()
+equal label expected actual = check label (expected == actual)
+
+closed :: Pipes -> IO ()
+closed pipes = mapM_ (\h -> hIsClosed h >>= check "leaked handle")
+  [childInput pipes, childOutput pipes, childError pipes]
+
+data Original = Original deriving (Show, Eq)
+instance Exception Original
+
+tests :: (String -> CreateProcess) -> IO ()
+tests child = do
+  let run mode = withChild 10000000 (child mode)
+  putStrLn "concurrent binary stdout, stderr and stdin, final diagnostic, nonzero status"
+  (code, (pipes, streams)) <- run "flood" $ \p -> do
+    captured <- communicate p payload
+    pure (p, captured)
+  equal "flood exit" (ExitFailure 17) code
+  equal "separate exact streams" (payload, diagnostics <> "last diagnostic\n") streams
+  closed pipes
+
+  putStrLn "pause a reader after one byte and resume on a separate event"
+  result <- run "pause" $ \p -> do
+    B.hGet (childOutput p) 1 >>= equal "first byte" (B.take 1 payload)
+    B.hPutStrLn (childInput p) "paused"
+    B.hGetLine (childError p) >>= equal "pending marker" "pending"
+    communicate p ""
+  equal "resumed" (ExitSuccess, (B.tail payload, "done\n")) result
+
+  putStrLn "preclosed stdout, stderr remains readable"
+  broken <- run "closed" $ \p -> do
+    hClose (childOutput p)
+    B.hPutStrLn (childInput p) "start"
+    B.hGetContents (childError p)
+  equal "preclosed" (ExitFailure 23, "reader closed\n") broken
+
+  putStrLn "EOF on return and handles closed even without communicate"
+  (eofCode, eofPipes) <- run "eof" pure
+  equal "EOF" ExitSuccess eofCode
+  closed eofPipes
+
+  putStrLn "original exception survives a second failure flushing buffered input"
+  let buffer p = do
+        B.hGetLine (childError p) >>= equal "no reader" "closed"
+        hSetBuffering (childInput p) (BlockBuffering (Just 1024))
+        B.hPut (childInput p) "buffered"
+  control <- try (run "no-reader" buffer)
+  check "close really fails" (either isResourceVanishedError (const False) control)
+  saved <- newEmptyMVar
+  failed <- try @Original $ run "no-reader" $ \p -> do
+    buffer p
+    putMVar saved p
+    throwIO Original
+  equal "exception precedence" (Left Original) (failed :: Either Original (ExitCode, ()))
+  takeMVar saved >>= closed
+
+  putStrLn "launch failure, invalid deadline, blocked read, blocked write and exit timeout"
+  launch <- try $ withChild 1000000 (proc "/nonexistent-interactive-process/missing" []) (const (pure ()))
+  check "launch error" (either isDoesNotExistError (const False) launch)
+  invalid <- try @IOException $ withChild 0 (child "block") (const (pure ()))
+  check "invalid deadline" (either (const True) (const False) invalid)
+  let deadline action = do
+        outcome <- try @ChildTimeout $ withChild 200000 (child "block") action
+        equal "deadline" (Left (ChildTimeout 200000)) outcome
+  deadline (void . B.hGetLine . childOutput)
+  deadline (\p -> void (communicate p payload))
+  deadline (const (pure ()))
+
+  putStrLn "time out during live descendant I/O"
+  let interactTree ready p = do
+        ids <- B.hGetLine (childOutput p)
+        putMVar ready (p, ids)
+        B.hGetLine (childOutput p)
+  started <- newEmptyMVar
+  expired <- try $ withChild 2000000 (child "tree") (interactTree started)
+  equal "tree timed out" (Left (ChildTimeout 2000000)) expired
+  Just (timedPipes, timedIds) <- timeout 1000000 (takeMVar started)
+  closed timedPipes
+  gone timedIds
+
+  putStrLn "cancel during live descendant I/O and reap the leader"
+  ready <- newEmptyMVar
+  withAsync (run "tree" (interactTree ready)) $ \worker -> do
+    Just (p, ids) <- timeout 10000000 (takeMVar ready)
+    cancel worker
+    outcome <- waitCatch worker
+    equal "cancellation" (Just AsyncCancelled) (either fromException (const Nothing) outcome)
+    closed p
+    gone ids
+
+  putStrLn "leader exits while descendant holds both output pipes"
+  (treeCode, (ids, tailBytes)) <- run "tree" $ \p -> do
+    ids <- B.hGetLine (childOutput p)
+    rest <- communicate p "exit\n"
+    pure (ids, rest)
+  equal "leader exit" ExitSuccess treeCode
+  equal "no stray output" ("", "") tailBytes
+  gone ids
+
+-- Only the direct child is ours to reap. An orphan may briefly be a zombie
+-- before init reaps it. Wait for disappearance or death, never a fixed delay.
+gone :: B.ByteString -> IO ()
+gone line = do
+  [parent, leaf] <- pure (map (read . B.unpack) (B.words line) :: [Int])
+  let path pid = "/proc/" ++ show pid
+      dead = do
+        stat <- try (B.readFile (path leaf ++ "/stat"))
+        case stat of
+          Left err | isDoesNotExistError err -> pure ()
+                   | otherwise -> throwIO err
+          Right bytes | ") Z " `B.isInfixOf` bytes -> pure ()
+                      | otherwise -> yield >> dead
+  doesDirectoryExist (path parent) >>= check "leader not reaped" . not
+  timeout 2000000 dead >>= equal "descendant survived" (Just ())
