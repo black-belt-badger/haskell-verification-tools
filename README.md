@@ -12,3 +12,6 @@ checks. It includes process tests for timeouts and cleanup.
 
 Run `stack --lock-file error-on-write test` from this checkout to build the
 library and exercise process diagnostics, timeouts and descendant cleanup.
+
+[archive-read-check](archive-read-check/README.md) verifies the byte budget
+of the SEC/EDGAR source archive review commands.
