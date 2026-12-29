@@ -4,17 +4,17 @@ cabal-version: 1.12
 --
 -- see: https://github.com/sol/hpack
 
-name:           arkalos-quint
+name:           quint-tlc
 version:        0.1.0.0
 synopsis:       Tools-only Quint compilation and TLC execution
 build-type:     Simple
 
 library
   exposed-modules:
-      Arkalos.Quint
+      Verification.Quint
   other-modules:
-      Arkalos.Quint.Process
-      Paths_arkalos_quint
+      Verification.Quint.Process
+      Paths_quint_tlc
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat
@@ -33,7 +33,7 @@ test-suite process-tests
   type: exitcode-stdio-1.0
   main-is: Main.hs
   other-modules:
-      Arkalos.Quint.Process
+      Verification.Quint.Process
   hs-source-dirs:
       test
       src

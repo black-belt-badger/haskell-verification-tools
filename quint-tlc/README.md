@@ -1,4 +1,4 @@
-# Arkalos Quint runner
+# Quint and TLC runner
 
 Use this tools-only Haskell library to compile a Quint model once and run
 several TLC configurations against it. The model owner selects the invariants
@@ -12,7 +12,7 @@ subprocess waits (set `ghc-options: -threaded`). Allow space in the system
 temporary directory for extracted tools and traces; TMPDIR can point elsewhere.
 
 Add the following to the verification project's stack.yaml, substituting
-the full tested commit from this public repository. The verification executable depends on `arkalos-quint`.
+the full tested commit from this public repository. The verification executable depends on `quint-tlc`.
 
 ```yaml
 snapshot: lts-24.67
@@ -20,7 +20,7 @@ packages: [.]
 extra-deps:
 - git: https://github.com/black-belt-badger/haskell-verification-tools.git
   commit: '<full commit>'
-  subdirs: [arkalos-quint]
+  subdirs: [quint-tlc]
 ```
 
 ## Use the runner
@@ -41,7 +41,7 @@ project-specific trace before accepting a result. A subprocess timeout or
 setup failure raises an IO exception with the failing command and log.
 
 Set `QUINT_TOOLS_DIR` to reuse an existing tool cache (default:
-`$XDG_CACHE_HOME/arkalos-quint`, normally `~/.cache/arkalos-quint`).
+`$XDG_CACHE_HOME/quint-tlc`, normally `~/.cache/quint-tlc`).
 Cold runs download from the two projects' GitHub releases. Concurrent cold
 runs may download the same asset twice. Each verifies before atomic
 publication. Warm runs verify their private copy before executing or

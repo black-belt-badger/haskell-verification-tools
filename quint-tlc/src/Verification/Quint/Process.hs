@@ -1,4 +1,4 @@
-module Arkalos.Quint.Process (runLogged, requireSuccess) where
+module Verification.Quint.Process (runLogged, requireSuccess) where
 
 import Control.Exception (bracket, finally, mask)
 import Control.Monad (unless, void)

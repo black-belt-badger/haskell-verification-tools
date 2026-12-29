@@ -1,9 +1,9 @@
-module Arkalos.Quint
+module Verification.Quint
   ( Model, modelWorkspace, compilerEndpoint, withCompiledModel
   , Check(..), Result(..), Coverage(..), runCheck
   ) where
 
-import Arkalos.Quint.Process (requireSuccess, runLogged)
+import Verification.Quint.Process (requireSuccess, runLogged)
 import Control.Exception (bracket)
 import Control.Monad (unless, void)
 import qualified Data.ByteString.Char8 as BS
@@ -88,9 +88,9 @@ withCompiledModel :: FilePath -> (Model -> IO a) -> IO a
 withCompiledModel source action = do
   model <- canonicalizePath source
   override <- lookupEnv "QUINT_TOOLS_DIR"
-  cache <- maybe (getXdgDirectory XdgCache "arkalos-quint") makeAbsolute override
+  cache <- maybe (getXdgDirectory XdgCache "quint-tlc") makeAbsolute override
   createDirectoryIfMissing True cache
-  withSystemTempDirectory "arkalos-quint" $ \work -> do
+  withSystemTempDirectory "quint-tlc" $ \work -> do
     version <- requireSuccess work Nothing 15 "java" ["--version"]
     case words (BS.unpack version) of
       (_ : v : _) | takeWhile (/= '.') v == "21" -> pure ()

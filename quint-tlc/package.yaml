@@ -1,4 +1,4 @@
-name: arkalos-quint
+name: quint-tlc
 version: 0.1.0.0
 synopsis: Tools-only Quint compilation and TLC execution
 dependencies:
@@ -12,11 +12,11 @@ dependencies:
 ghc-options: -Wall -Wcompat
 library:
   source-dirs: src
-  exposed-modules: Arkalos.Quint
+  exposed-modules: Verification.Quint
   dependencies: [network]
 tests:
   process-tests:
     main: Main.hs
     source-dirs: [test, src]
-    other-modules: [Arkalos.Quint.Process]
+    other-modules: [Verification.Quint.Process]
     ghc-options: -threaded

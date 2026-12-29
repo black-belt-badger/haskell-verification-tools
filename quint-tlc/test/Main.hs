@@ -1,6 +1,6 @@
 module Main (main) where
 
-import Arkalos.Quint.Process
+import Verification.Quint.Process
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, displayException, try)
 import Control.Monad (unless)
