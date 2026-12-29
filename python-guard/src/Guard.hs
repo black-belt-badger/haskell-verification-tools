@@ -8,7 +8,7 @@ import Control.Monad (forM, unless, when)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
 import qualified Data.ByteString.Lazy as L
-import Data.Char (isAlphaNum, isHexDigit)
+import Data.Char (isAlphaNum, isHexDigit, toLower)
 import Data.List (nub)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as T
@@ -35,6 +35,13 @@ run args = case args of
 
 verify :: FilePath -> Maybe String -> [String] -> IO ()
 verify root target args = do
+  -- Git also accepts a tree ID in <object>:<path>. Require the full,
+  -- canonical ID of a commit before reading the trusted policy.
+  case target of
+    Just sha -> do
+      resolved <- git root ["rev-parse","--verify",sha ++ "^{commit}"]
+      unless (C.unpack (C.strip resolved) == map toLower sha) (die "expected a full commit ID")
+    Nothing -> pure ()
   actual <- collect root args
   let load ref = do
         let spec = ref ++ ":" ++ baseline
@@ -70,7 +77,7 @@ tracked root = do
   prefix <- git root ["rev-parse","--show-prefix"]
   unless (C.null (C.strip prefix)) (die "ROOT must be the repository root")
   listing <- git root ["ls-files","--stage","-z"]
-  let batch = (proc "git" ["-C",root,"cat-file","--batch"])
+  let batch = (proc "git" ["--no-replace-objects","-C",root,"cat-file","--batch"])
                 {std_in=CreatePipe, std_out=CreatePipe}
   withCreateProcess batch $ \mi mo _ child -> do
     input <- maybe (die "missing Git input") pure mi
@@ -104,7 +111,7 @@ tracked root = do
     dropNul s = if B.null s then s else B.init s
 
 git :: FilePath -> [String] -> IO B.ByteString
-git root args = withCreateProcess ((proc "git" ("-C":root:args)) {std_out=CreatePipe}) $
+git root args = withCreateProcess ((proc "git" ("--no-replace-objects":"-C":root:args)) {std_out=CreatePipe}) $
   \_ mo _ child -> do
     output <- maybe (die "missing Git output") pure mo
     bytes <- B.hGetContents output
@@ -123,12 +130,15 @@ archive label file = do
   input <- L.readFile file
   let raw = if L.take 2 input == L.pack [31,139] then GZip.decompress input else input
       entries = Tar.decodeLongNames (Tar.read raw)
-      inspect e more = case Tar.entryContent e of
-        Tar.Directory -> more
-        Tar.NormalFile body _ -> add (L.toStrict body)
+      -- Consume each body before advancing. Deferring the scans inside
+      -- Either retains every uncompressed member until the end of the tar.
+      inspect e more acc = case Tar.entryContent e of
+        Tar.Directory -> more acc
+        Tar.NormalFile body _ ->
+          let hits = scan label name (L.toStrict body)
+          in length hits `seq` more (hits ++ acc)
         _ -> Left ("unsupported member " ++ show name)
-        where
-          name = Entry.entryTarPath e
-          add bytes = (scan label name bytes ++) <$> more
+        where name = Entry.entryTarPath e
+      failed err _ = Left (show err)
   either (die . ((file ++ ": ") ++)) pure $
-    Tar.foldEntries inspect (Right []) (Left . show) entries
+    Tar.foldEntries inspect Right failed entries []

@@ -17,6 +17,7 @@ executable python-guard
       Guard
       Inventory
       Scan
+      Workflow
       Paths_python_guard
   hs-source-dirs:
       app
@@ -41,6 +42,7 @@ test-suite guard-tests
       Guard
       Inventory
       Scan
+      Workflow
       Paths_python_guard
   hs-source-dirs:
       test

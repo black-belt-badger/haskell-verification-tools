@@ -39,7 +39,8 @@ stack --lock-file error-on-write run python-guard -- \
 - Fetch the trusted target commit into the consumer clone. Use the full
   `github.event.pull_request.base.sha` on PRs and `github.event.before` on
   ordinary pushes to main. Handle the first push as an explicit bootstrap.
-  Missing objects and missing policies fail closed. Never take the SHA,
+  The guard requires a commit object, ignores local Git replacement refs and
+  fails on missing objects or policies. Never take the SHA,
   executable or archive selection from unreviewed PR inputs.
 - Repeat `--archive LABEL FILE` for each tar or gzip-compressed tar, including
   Stack and Cabal outputs when applicable. Use stable labels such as `stack`
@@ -96,9 +97,13 @@ while retaining its exception always fails.
 ## Coverage and limits
 
 The scanner recognizes Python file extensions, shebangs, shell command
-positions (including heredoc launches and `-c`), common workflow setup,
-literal Haskell process APIs, Hpack/Cabal file declarations and documented
-commands. It skips comments, ordinary SDK prose, binary bodies and Git symlink
+positions (including heredoc launches, quoted `$(...)` and `-c`), Make recipes,
+literal Haskell process APIs (including common `env` and `sh -c` wrappers),
+Hpack/Cabal file declarations and documented commands. In block-style Actions
+workflows it records Python shell setup separately from each `run` that uses
+that shell. Step settings override job and workflow defaults.
+
+The scanner skips comments, ordinary SDK prose, binary bodies and Git symlink
 targets. It reads regular tar members and rejects unsupported member types.
 It does not validate the rest of the distribution manifest or compare Python
 program bodies.
@@ -107,8 +112,9 @@ These are static heuristics. Caller kind and phase are inferred from syntax
 and paths. Trace bootstrap, verification, release and installed examples to
 confirm reachability. Rehearse them without Python to expose computed
 executables, wrappers, generated commands, transitive tool dependencies and
-unusual quoting. A clean inventory alone cannot establish that these paths
-run without an interpreter.
+unusual quoting. Flow-style YAML, aliases and expressions need separate
+review. A clean inventory alone cannot establish that these paths run without
+an interpreter.
 
 ## Reproduction and cost
 
