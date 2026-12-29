@@ -17,7 +17,33 @@ jobs:
       - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
         with:
           ghc-version: '9.10.3'
+          cabal-version: '3.16.1.0'
           stack-version: '3.11.1'
           enable-stack: true
           cabal-update: false
       - run: stack --system-ghc --no-install-ghc --lock-file error-on-write test
+      - name: Check archive reads with a pinned SEC/EDGAR source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/archive-read-fixture"
+          mkdir -p "$fixture"
+          git init -q "$fixture/source"
+          git -C "$fixture/source" fetch --depth=1 \
+            https://github.com/black-belt-badger/sec-edgar-api.git \
+            396cb13f53a8564004392e9df41dc1b8e5785a07
+          git -C "$fixture/source" checkout --detach FETCH_HEAD
+          (
+            cd "$fixture/source"
+            cabal sdist --output-directory="$fixture"
+            cabal sdist --list-only > "$fixture/inventory"
+            stack --system-ghc --no-install-ghc --lock-file error-on-write exec --package zlib -- \
+              ghc --make -Wall -Wcompat -Werror -package=zlib -ici \
+              -outputdir "$fixture/objects" -o "$fixture/review-archive" ci/ReviewArchive.hs
+          )
+          archives=("$fixture"/*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          archive="${archives[0]}"
+          top=$(basename "$archive" .tar.gz)
+          stack --system-ghc --no-install-ghc --lock-file error-on-write run check-archive-reads -- \
+            "$fixture/review-archive" "$fixture/source" "$top" "$fixture/inventory" "$archive"

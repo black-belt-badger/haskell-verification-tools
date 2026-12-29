@@ -1,0 +1,32 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           archive-read-check
+version:        0.1.0.0
+synopsis:       Verify the SEC/EDGAR archive reader's input budget
+build-type:     Simple
+extra-source-files:
+    cbits/LICENSE
+data-files:
+    cbits/archive-io-count.c
+
+executable check-archive-reads
+  main-is: Main.hs
+  other-modules:
+      Paths_archive_read_check
+  hs-source-dirs:
+      app
+  ghc-options: -threaded -Wall -Wcompat -Werror
+  build-depends:
+      async
+    , base
+    , bytestring
+    , directory
+    , filepath
+    , process
+    , temporary
+    , unix
+  default-language: Haskell2010

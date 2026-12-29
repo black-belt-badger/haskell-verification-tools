@@ -1,0 +1,11 @@
+name: archive-read-check
+version: 0.1.0.0
+synopsis: Verify the SEC/EDGAR archive reader's input budget
+data-files: cbits/archive-io-count.c
+extra-source-files: cbits/LICENSE
+executables:
+  check-archive-reads:
+    main: Main.hs
+    source-dirs: app
+    ghc-options: -threaded -Wall -Wcompat -Werror
+    dependencies: [async, base, bytestring, directory, filepath, process, temporary, unix]
