@@ -32,7 +32,8 @@ linkFixtures package source fixture relative roundTrip validate refuse = do
             , "<a href='drawing.svg#paint&amp;t=1'>Time</a>"
             , "<picture><source srcset='source.svg 160w 80h, wide.svg 320w'>"
             , "<img srcset='data:image/svg+xml,%3Csvg%3E 1x, diagram,hi.svg 2x,"
-            , " fallback.svg, invalid.svg invalid(foo, missing.svg), also-invalid.svg 0w'></picture>"
+            , " fallback.svg, invalid.svg invalid(foo, missing.svg), also-invalid.svg 0w,"
+            , " non-html-space.svg 1x\160'></picture>"
             ])
         , ("supplement.css", "@import /* comment */ 'nested/theme.css' screen;")
         , ("nested/theme.css", T.concat
@@ -45,10 +46,11 @@ linkFixtures package source fixture relative roundTrip validate refuse = do
         , ("detail.htm", "<p id='diagram'>Detail</p>")
         , ("drawing.svg", T.concat
             [ "<?xml-stylesheet type='text/css' href='nested/figure&#45;review.css'?>"
-            , "<svg xmlns='http://www.w3.org/2000/svg' xmlns:link='http://www.w3.org/1999/xlink'>"
+            , "<svg xmlns='http://www.w3.org/2000/svg' xmlns:link='http://www.w3.org/1999/xlink' xmlns:other='urn:fixture'>"
             , "<image href='nested/inner.svg'/><image link:href='legacy.svg'/>"
             , "<use href='symbols.svg#mark'/>"
             , "<style><![CDATA[.sample { filter: url(effects.svg#blend) }]]></style>"
+            , "<other:style>.sample { filter: url(foreign-style.svg) }</other:style>"
             , "<defs><linearGradient id='paint'/></defs></svg>"
             ])
         , ("nested/figure-review.css", ".sample { opacity: 0.8 }")
@@ -97,6 +99,9 @@ linkFixtures package source fixture relative roundTrip validate refuse = do
     changeTarget file (T.replace "id='mark'" "id='other'" symbol) (missing page (file ++ "#mark"))
   removeTarget "łódź.html" (broken "index.html" "%C5%82%C3%B3d%C5%BA.html")
   supplement <- Text.readFile (packaged </> "supplement.htm")
+  let malformedRoute = "/package/" ++ package ++ "/unexpected"
+  changeTarget "supplement.htm" (supplement <> "<a href='" <> T.pack malformedRoute <> "'>Malformed package route</a>")
+    ("unknown package in " ++ malformedRoute)
   changeTarget "supplement.htm" (T.replace " id='review-heading'" "" supplement)
     (missing "manual.md" "supplement.htm#review-heading")
   putStrLn (package ++ ": transitive HTML, Markdown, CSS, SVG and UTF-8 link regressions passed")

@@ -106,8 +106,11 @@ svgLinks bytes = do
                     | (key, value) <- Map.toList attrs, XML.nameNamespace key == Nothing]
           legacy = [T.unpack value | (key, value) <- Map.toList attrs, XML.nameLocalName key == "href",
                                      XML.nameNamespace key == Just "http://www.w3.org/1999/xlink"]
+          name = XML.elementName el
+          svgStyle = XML.nameLocalName name == "style" &&
+            XML.nameNamespace name `elem` [Nothing, Just "http://www.w3.org/2000/svg"]
           targets = maybe legacy (:[]) (Map.lookup "href" plain) ++ styleUrls plain ++
-            (if XML.nameLocalName (XML.elementName el) == "style"
+            (if svgStyle
                then stylesheetUrls (concatMap nodeText (XML.elementNodes el)) else [])
       in links targets (maybe [] (:[]) (Map.lookup "id" plain)) <>
          foldMap scan [child | XML.NodeElement child <- XML.elementNodes el]
@@ -213,9 +216,12 @@ srcset s = case span (not . htmlSpace) (dropWhile (\x -> x == ',' || htmlSpace x
   (url, rest)
     | "," `isSuffixOf` url -> dropWhileEnd (== ',') url : srcset rest
     | otherwise -> let (desc, next) = descriptors rest
-                   in [url | valid (words desc)] ++ srcset next
+                   in [url | valid (descriptorWords desc)] ++ srcset next
   where
     htmlSpace x = x `elem` (" \t\r\n\f" :: String)
+    descriptorWords text = case dropWhile htmlSpace text of
+      [] -> []
+      content -> let (word, rest) = break htmlSpace content in word : descriptorWords rest
     descriptors [] = ("", "")
     descriptors (',':xs) = ("", xs)
     descriptors ('(':xs) =

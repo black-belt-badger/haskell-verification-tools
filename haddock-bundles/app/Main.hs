@@ -98,9 +98,9 @@ resolveLink available current defer page url =
       in case find ((== name) . bundleName) available of
         Just target | Just docPath <- stripPrefix "/docs/" rest ->
           relative target (bundleRoot target </> "index.html") docPath
-        Just _ -> pure Nothing
-        Nothing | defer -> pure Nothing
-        Nothing -> fail (takeFileName page ++ ": unknown package in " ++ url)
+        Just _ | null rest -> pure Nothing
+        _ | defer -> pure Nothing
+        _ -> fail (takeFileName page ++ ": unknown package in " ++ url)
     _ | external || "/" `isPrefixOf` path -> pure Nothing
       | otherwise -> relative current page path
 
