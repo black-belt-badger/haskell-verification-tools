@@ -1,0 +1,49 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           arkalos-quint
+version:        0.1.0.0
+synopsis:       Tools-only Quint compilation and TLC execution
+build-type:     Simple
+
+library
+  exposed-modules:
+      Arkalos.Quint
+  other-modules:
+      Arkalos.Quint.Process
+      Paths_arkalos_quint
+  hs-source-dirs:
+      src
+  ghc-options: -Wall -Wcompat
+  build-depends:
+      base >=4.20 && <5
+    , bytestring
+    , directory
+    , filepath
+    , network
+    , process
+    , temporary
+    , unix
+  default-language: Haskell2010
+
+test-suite process-tests
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      Arkalos.Quint.Process
+  hs-source-dirs:
+      test
+      src
+  ghc-options: -Wall -Wcompat -threaded
+  build-depends:
+      base >=4.20 && <5
+    , bytestring
+    , directory
+    , filepath
+    , process
+    , temporary
+    , unix
+  default-language: Haskell2010

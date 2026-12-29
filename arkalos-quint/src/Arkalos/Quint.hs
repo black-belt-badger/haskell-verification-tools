@@ -1,0 +1,137 @@
+module Arkalos.Quint
+  ( Model, modelWorkspace, compilerEndpoint, withCompiledModel
+  , Check(..), Result(..), Coverage(..), runCheck
+  ) where
+
+import Arkalos.Quint.Process (requireSuccess, runLogged)
+import Control.Exception (bracket)
+import Control.Monad (unless, void)
+import qualified Data.ByteString.Char8 as BS
+import Data.Maybe (listToMaybe, mapMaybe)
+import Network.Socket
+import System.Directory
+import System.Environment (getEnvironment, lookupEnv)
+import System.Exit (ExitCode)
+import System.FilePath
+import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
+import System.IO.Error (isAlreadyInUseError, tryIOError)
+import System.Posix.Files (setFileMode)
+import Text.Read (readMaybe)
+
+data Model = Model
+  { modelWorkspace :: FilePath
+  , compilerEndpoint :: String
+  , tlaPath :: FilePath
+  , jarPath :: FilePath
+  }
+
+data Check = Check
+  { initialState :: String
+  , nextStep :: String
+  , invariants :: [String]
+  , tlcFlags :: [String]
+  } deriving (Eq, Show)
+
+data Coverage = Coverage
+  { generated :: Integer, distinct :: Integer, queued :: Integer
+  } deriving (Eq, Show)
+
+data Result = Result
+  { exitCode :: ExitCode
+  , diagnostics :: BS.ByteString
+  , coverage :: Maybe Coverage
+  , traceJSON :: Maybe BS.ByteString
+  } deriving (Eq, Show)
+
+-- Download into private staging on the cache filesystem. Only complete,
+-- verified files are published. Concurrent publishers install identical bytes.
+asset :: FilePath -> FilePath -> String -> String -> String -> IO FilePath
+asset work cache name url expected = do
+  let cached = cache </> name
+      target = work </> name
+      verify path = do
+        digest <- requireSuccess work Nothing 90 "sha256sum" ["--zero", "--", path]
+        unless (take 1 (words (BS.unpack digest)) == [expected]) . ioError . userError $
+          "Incorrect SHA-256 for " ++ name ++ " (cache: " ++ cached ++ ")"
+  present <- doesFileExist cached
+  if present
+    then copyFile cached target >> verify target
+    else withTempDirectory cache ".download" $ \stage -> do
+      let fresh = stage </> name
+      void $ requireSuccess work Nothing 180 "curl"
+        ["-fsSL", "--retry", "2", "--max-time", "120", "-o", fresh, url]
+      verify fresh
+      copyFile fresh target
+      renameFile fresh cached
+  pure target
+
+-- Keep a UDP reservation on the chosen TCP port number for the compile.
+-- Other runner processes cannot select the same number in the handoff
+-- between closing the TCP probe and Quint starting its own TCP listener.
+withEndpoint :: (String -> IO a) -> IO a
+withEndpoint use = bracket (socket AF_INET Datagram defaultProtocol) close $ \lease -> do
+  let loopback = tupleToHostAddress (127, 0, 0, 1)
+      reserve = bracket (socket AF_INET Stream defaultProtocol) close $ \probe -> do
+        bind probe (SockAddrInet 0 loopback)
+        port <- socketPort probe
+        result <- tryIOError (bind lease (SockAddrInet port loopback))
+        case result of
+          Left err | isAlreadyInUseError err -> pure Nothing
+          Left err -> ioError err
+          Right () -> pure (Just port)
+      choose = reserve >>= maybe choose pure
+  port <- choose
+  use ("localhost:" ++ show port)
+
+-- The callback owns the lifetime of the compiled TLA module and its tools.
+withCompiledModel :: FilePath -> (Model -> IO a) -> IO a
+withCompiledModel source action = do
+  model <- canonicalizePath source
+  override <- lookupEnv "QUINT_TOOLS_DIR"
+  cache <- maybe (getXdgDirectory XdgCache "arkalos-quint") makeAbsolute override
+  createDirectoryIfMissing True cache
+  withSystemTempDirectory "arkalos-quint" $ \work -> do
+    version <- requireSuccess work Nothing 15 "java" ["--version"]
+    case words (BS.unpack version) of
+      (_ : v : _) | takeWhile (/= '.') v == "21" -> pure ()
+      _ -> ioError . userError $ "Expected Java 21, found: " ++ BS.unpack version
+    quint <- asset work cache "quint-linux-amd64"
+      "https://github.com/quint-co/quint/releases/download/v0.35.1/quint-linux-amd64"
+      "f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5"
+    bundle <- asset work cache "apalache.tgz"
+      "https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz"
+      "8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2"
+    setFileMode quint 0o700
+    let dist = work </> "apalache-dist-0.62.4"
+        jar = dist </> "apalache/lib/apalache.jar"
+        tla = work </> takeBaseName model <.> "tla"
+    createDirectory dist
+    void $ requireSuccess work Nothing 90 "tar" ["-xzf", bundle, "-C", dist]
+    inherited <- getEnvironment
+    let environment = ("QUINT_HOME", work) : ("APALACHE_JAR", jar) :
+          filter ((`notElem` ["QUINT_HOME", "APALACHE_JAR"]) . fst) inherited
+    withEndpoint $ \endpoint -> do
+      void $ requireSuccess work (Just environment) 90 quint
+        ["compile", model, "--target=tlaplus", "--out=" ++ tla,
+         "--apalache-version=0.62.4", "--server-endpoint=" ++ endpoint]
+      action (Model work endpoint tla jar)
+
+readCoverage :: BS.ByteString -> Maybe Coverage
+readCoverage = listToMaybe . mapMaybe (parse . words . BS.unpack) . reverse . BS.lines
+  where
+    parse [g,"states","generated,",d,"distinct","states","found,",q,"states","left","on","queue."] =
+      Coverage <$> readMaybe g <*> readMaybe d <*> readMaybe q
+    parse _ = Nothing
+
+runCheck :: Model -> Check -> IO Result
+runCheck model check = withTempDirectory (modelWorkspace model) "tlc" $ \work -> do
+  let cfg = work </> "check.cfg"
+      trace = work </> "trace.json"
+  writeFile cfg $ unlines ["INIT " ++ initialState check, "NEXT " ++ nextStep check,
+                           "INVARIANTS " ++ unwords (invariants check)]
+  (code, output) <- runLogged work Nothing 90 "java" $
+    ["-XX:+UseParallelGC", "-Xmx512m", "-cp", jarPath model, "tlc2.TLC"] ++
+    tlcFlags check ++ ["-config", cfg, "-dumpTrace", "json", trace, tlaPath model]
+  exists <- doesFileExist trace
+  contents <- if exists then Just <$> BS.readFile trace else pure Nothing
+  pure (Result code output (readCoverage output) contents)
