@@ -1,0 +1,36 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           haddock-bundles
+version:        0.1.0.0
+synopsis:       Offline Haddock bundle packaging and link verification
+build-type:     Simple
+
+executable haddock-bundles
+  main-is: Main.hs
+  other-modules:
+      Bundles
+      DocLinks
+      LinkFixtures
+      Paths_haddock_bundles
+  hs-source-dirs:
+      app
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends:
+      aeson
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , process
+    , tagsoup
+    , tar
+    , temporary
+    , text
+    , xml-conduit
+    , zlib
+  default-language: Haskell2010

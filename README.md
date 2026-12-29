@@ -20,3 +20,6 @@ of the SEC/EDGAR source archive review commands.
 the Git index and release archives with a consumer-owned baseline and its
 target-branch version. Run `stack --lock-file error-on-write test python-guard`
 to exercise the scanner and the Git and archive regression tests.
+
+[haddock-bundles](haddock-bundles/README.md) packages Haddock output and
+checks the links in paired documentation archives offline.
