@@ -1,0 +1,21 @@
+name: cabal-origin
+version: 0.1.0.0
+synopsis: Inspect Cabal build plans and verify installed package origins
+extra-source-files: README.md
+ghc-options: -Wall -Wcompat -Werror
+dependencies:
+  - base >= 4.20 && < 5
+  - bytestring
+  - containers
+  - directory
+  - filepath
+library:
+  source-dirs: src
+  exposed-modules: [Verification.Cabal.Plan, Verification.Cabal.Origin]
+  dependencies: [aeson >= 2.2 && < 2.3, archive-inventory, unix]
+tests:
+  origin-tests:
+    main: Main.hs
+    source-dirs: test
+    ghc-options: -threaded
+    dependencies: [cabal-origin, temporary, unix]

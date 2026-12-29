@@ -1,0 +1,119 @@
+# Cabal origin verification
+
+Use this library in a verification component to check what Cabal selected
+and what it installed. The calling project owns the expected package
+graph, trusted pins, public/private boundaries, extraction policy and CLI
+behaviour. A successful solve alone says nothing about an installation.
+
+## Run from a clean checkout
+
+Tested on x86-64 Linux with Stack 3.11.1, GHC 9.10.3, cabal-install
+3.16.1.0 and its Cabal 3.16.1.0 library. The replay needs Bash, GNU tar,
+gzip, Git, coreutils and public HTTPS access. Use a secure Hackage index
+containing the 2026-12-23T20:56:35Z snapshot.
+
+```sh
+stack --system-ghc --no-install-ghc --lock-file error-on-write test cabal-origin
+cabal update
+./checks/cabal-origin/replay.sh
+```
+
+The first command runs local tests including every truncated prefix of a
+sample plan, cancellation before EOF, duplicate JSON keys, ambiguous
+components, conflicting revisions, invalid graphs and file substitutions.
+The replay builds both library sdists with Cabal and a separate, locked
+Stack consumer. It prints a temporary directory containing the original
+plans, store receipts and logs. Keep that directory for diagnosis or
+remove it after inspection. CI retains the evidence for seven days.
+
+### Fixture coverage
+
+The [fixture script](../checks/cabal-origin/fixtures.sh) exports exact
+public revisions and asks Cabal to generate complete plans. The
+[external caller](../checks/cabal-origin/Main.hs) checks them against
+independent expectations. No sibling checkout or application dependency
+is needed. No Python program is run.
+
+| Input | Evidence |
+| --- | --- |
+| [Ollama Demo](https://github.com/black-belt-badger/ollama-demo/blob/ca6f95efc8d20a44f800bfa1f03cccb8a7796c8a/ci/archive-inputs.json) | Release and same-version API replacement plans. Check build-tool and library edges, archive path, source and descriptor digests. Reject a stale release, a changed archive and a changed descriptor. |
+| [SEC filing-replay](https://github.com/black-belt-badger/sec-edgar-client/tree/061e63193e21484027085b337c7b46586a2c84af/examples/downstream) | Signed repository and Git plans. Check public, private and transitive dependencies, shared origins, exact commits and source digests. Reject wrong revisions and digest substitutions. |
+| [SEC Demo](https://github.com/black-belt-badger/sec-edgar-demo/blob/e16362cafa19152b49a1c23ca4ab2306513f94f1/ci/verify_install.py) | Install plan for a local sdist. Check both library and executable against staged bytes and independent release pins. Reject correct bytes at the wrong path. |
+| [Small external installation](../checks/cabal-origin/probe) | Build and install a library and executable in a new store. Run the copy from an empty directory. Check both receipts and binary bytes. Reject missing, truncated, repeated, changed and stale evidence. |
+
+The five application plans use Cabal dry runs. The small installation
+executes a real build. Full application builds, package-specific checks
+and Python retirement remain with the adopters.
+
+## Use from Stack
+
+Pin both subdirectories at one immutable tools commit. Use a PR head
+only for testing. After merge use the full commit from successful push
+CI, regenerate the consumer lock and commit it. Depend on `cabal-origin`
+in the verification component.
+
+```yaml
+extra-deps:
+  - git: https://github.com/black-belt-badger/haskell-verification-tools.git
+    commit: <full-40-character-tools-commit>
+    subdirs: [archive-inventory, cabal-origin]
+```
+
+```haskell
+import Verification.Cabal.Plan
+import Verification.Cabal.Origin
+
+checkLibrary :: FilePath -> FilePath -> FilePath -> SHA256 -> IO Receipt
+checkLibrary planFile compilerStore archive expectedDigest = do
+  plan <- readPlan planFile
+  (library, _) <- either fail pure (select plan "origin-probe" "lib")
+  _ <- verifyOrigin library "1.0" (FromArchive archive expectedDigest)
+  verifyReceipt compilerStore plan (unitId library)
+```
+
+Supply the exact archive path expected in the plan. For `cabal install`
+this may be a staged file under the build directory. Compute the expected
+digest independently from the original candidate. Pass the selected
+compiler's store directory, e.g. `store/ghc-9.10.3-1be3` on the test host.
+Use `verifyBinary` with the intended output root, then `verifyFile` to
+compare an installed copy or data file with a known digest.
+
+## Contract and limits
+
+- `decodePlan` accepts strict JSON for the tested Cabal 3.16 plan family.
+  It requires compiler ID and ABI, architecture, OS and configured unit
+  styles. Unit IDs must be unique and dependency references must form
+  an acyclic graph. Library edges must resolve to units with libraries
+  and build-tool edges to units with executables. Configured rows can
+  describe one named component or a map of components. Pre-existing units
+  supply graph edges only.
+  Unknown source kinds, conflicting evidence for one package/version
+  and unsupported shapes fail. Unrelated metadata such as flags is ignored.
+- `select` requires one match across all versions. Inspect `depends` and
+  `exeDepends` separately for direct edges. `closure` follows both types
+  of edge across all components of each unit and excludes the root.
+- `verifyOrigin` resolves local paths, requires existing directories or
+  regular archives and hashes the actual tarball. For Git it checks
+  location and full commit. For Hackage it checks the exact secure-repo
+  URI, source digest and selected Cabal descriptor digest. Both HTTP
+  and HTTPS spellings of the official signed repository are recognized.
+  Cabal owns index authentication. Verify cached or bundled bytes with
+  `verifyFile` when needed. A revised descriptor may differ from the
+  bundled one. Keep revision policy and independent lock checks local.
+- `verifyReceipt` requires a global store unit. It checks a single library,
+  sublibrary or executable against its package, component, compiler ID,
+  ABI, platform, source and dependency IDs. Use the actual plan ABI when
+  selecting the store directory. Two builds of the same GHC version can
+  have different ABIs.
+  It also checks the SHA-256 suffix of the unit ID against the entire
+  `cabal-hash.txt` on this Linux layout. In-place units, multi-component
+  receipts and shortened store IDs are outside this contract.
+- Use fresh plans from trusted build commands and a quiescent store.
+  The caller controls input sizes and lifetime. Reads are strict. IO
+  errors and cancellation propagate. A receipt records build inputs.
+  Check the resulting files and run the installed application separately.
+
+On LTS 24.67, `stack ls dependencies cabal-origin` lists 75 packages
+including compiler packages and the library. It adds no external package
+to the tools project at `6e66442616e7de683e940383cbc507fd67f1ae51`.
+It reuses the SHA-256 implementation from `archive-inventory`.

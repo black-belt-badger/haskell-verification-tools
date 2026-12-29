@@ -20,6 +20,10 @@ of the SEC/EDGAR source archive review commands.
 with expected paths, SHA-256 digests and optional executable flags. The
 caller supplies a bounded reader and retains its extraction policy.
 
+[cabal-origin](cabal-origin/README.md) reads Cabal plans, traces component
+dependencies and verifies package origins, store receipts and installed
+files against independent expectations.
+
 [python-guard](python-guard/README.md) compares Python commands and files in
 the Git index and release archives with a consumer-owned baseline and its
 target-branch version. Run `stack --lock-file error-on-write test python-guard`
