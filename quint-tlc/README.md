@@ -147,6 +147,13 @@ trace bytes. Check the exit code, named invariant, completion/coverage and
 project-specific trace before accepting a result. A subprocess timeout or
 setup failure raises an IO exception with the failing command and log.
 
+`traceJSON = Nothing` means the trace entry was absent when inspected.
+A regular file returns its exact bytes, even if empty or malformed. The
+caller must validate the trace before accepting an exit-12 witness.
+Directories, FIFOs, symbolic links and other nonregular entries raise an
+IO exception. Trace inspection and read errors retain the path, TLC exit
+status and combined output alongside the underlying error.
+
 ### Independent Stack consumer
 
 From a clean checkout of a commit available on the public Git remote, use
@@ -154,7 +161,7 @@ the toolchain above, Git and network access to Stack dependencies and
 GitHub releases. Run both commands from the repository root.
 
 ```sh
-stack --system-ghc --no-install-ghc --lock-file error-on-write test quint-tlc
+timeout -k 5s 240s stack --system-ghc --no-install-ghc --lock-file error-on-write test quint-tlc
 ./checks/quint-consumer/replay.sh
 ```
 
@@ -163,6 +170,10 @@ It also runs the offline `artifact-tests` suite. Local stand-ins exercise
 the missing module from [#27](https://github.com/black-belt-badger/haskell-verification-tools/issues/27)
 and other incomplete outputs with a five-second deadline per case.
 Only the complete pair may reach the callback, exactly once.
+The same suite runs TLC stand-ins for missing, readable, nonregular and
+unreadable traces. Run as an unprivileged Linux user so a mode-000 file
+denies access. The outer timeout bounds the entire build and test run.
+
 The [replay](../checks/quint-consumer/replay.sh) copies only the
 [threaded executable](../checks/quint-consumer/quint-consumer.cabal),
 [checks](../checks/quint-consumer/Main.hs) and [Beacon model](../checks/quint-consumer/Beacon.qnt)

@@ -81,7 +81,8 @@ verify model = do
         Right () -> fail ("accepted " ++ label)
   refuse "unrelated exit" bad {exitCode = ExitFailure 3}
   refuse "wrong invariant" bad {diagnostics = "Error: Invariant other is violated.\nError: The behavior up to this point is:\n"}
-  refuse "missing trace" bad {traceJSON = Nothing}
+  unless (witness bad {traceJSON = Nothing} == Left "missing trace") $
+    fail "expected an explicit rejection of missing exit-12 evidence"
   refuse "malformed trace" bad {traceJSON = Just "{"}
   let assignment = object ["name" .= (":=" :: String),
                            "location" .= object ["module" .= ("Beacon" :: String)]]
@@ -126,6 +127,7 @@ pair = do
         putStrLn ("PASS " ++ endpoint ++ " cleaned " ++ work)
   mapM_ checkCleanup [a, b]
   putStrLn "PASS both sessions: 3 distinct, 0 queued, belowTwo exit 12 [0,1,2], unknown invariant and refusal controls"
+  putStrLn "PASS missing trace rejected for exit 12 in both sessions"
 
 main :: IO ()
 main = do
