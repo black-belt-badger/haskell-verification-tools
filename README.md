@@ -28,6 +28,17 @@ use their package names. Each guide includes a worked example and a failure
 you can reproduce. The calling project chooses its requirements, models,
 trusted inputs and acceptance criteria.
 
+## Follow a release across repositories
+
+The [SEC/EDGAR and Ollama examples](checks/families/README.md) follow
+an API archive through Client installation to an original Demo and explain
+where each Brick Demo fits. Both families share verification tools. Each
+chooses its release pins, compiler plans, archive limits and expected behavior.
+
+For example, an archive with 129 regular files passes SEC/EDGAR's count
+check and fails Ollama's. The [offline comparison](checks/families/README.md#run-the-archive-comparison)
+runs the same inputs through both families' actual source reviewers.
+
 ## Try a check locally
 
 From a clean checkout on x86-64 Linux, use Stack 3.11.1 and GHC 9.10.3
