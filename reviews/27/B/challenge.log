@@ -1,0 +1,18 @@
+Quint healthy group signal, internal timeout
+Left user error (/bin/sh -c echo MARKER >&2; exec sleep 1.6 timed out after 1s
+MARKER
+)
+interactive healthy group signal, full buffered pipe
+(1692863,True,[True,True],False,Left user error (ORIGINAL),501,False)
+Quint injected EPERM, internal timeout
+inject EPERM for group 1692866
+Left signalProcessGroup: permission denied (Operation not permitted)
+interactive EPERM, two equally long-lived peers and full pipes
+inject EPERM for group 1692994
+inject EPERM for group 1692999
+inject EPERM for group 1692999
+inject EPERM for group 1692994
+(1692994,False,[True,True],True,Left user error (ORIGINAL),5006,True)
+(1692999,True,[False,False],True,Left user error (ORIGINAL),6499,False)
+(1692994,"still in proc",False)
+(1692999,"still in proc",False)

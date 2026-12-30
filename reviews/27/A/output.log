@@ -1,0 +1,18 @@
+-- ordinary nonzero command
+killpg(1635446) at ECHILD; injecting EPERM
+(Left signalProcessGroup: permission denied (Operation not permitted),3,"ms")
+-- internal timeout at 1s
+killpg(1635447) at live; injecting EPERM
+(Left signalProcessGroup: permission denied (Operation not permitted),1705,"ms")
+-- external timeout at 0.1s
+killpg(1636169) at live; injecting EPERM
+(Left signalProcessGroup: permission denied (Operation not permitted),604,"ms")
+-- outer timeout at 1.2s during failed cleanup
+killpg(1636385) at live; injecting EPERM
+(Right Nothing,1200,"ms")
+["1636385","(sleep)","Z","1635441"]
+Just (Exited ExitSuccess)
+-- interactive callback failure
+killpg(1636644) at live; injecting EPERM
+killpg(1636644) at live; injecting EPERM
+(Left user error (ORIGINAL),407,"ms")

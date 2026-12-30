@@ -1,0 +1,108 @@
+Retained offline results in <scratch>
+archive-inventory  > PASS digests, paths, types, modes, multiplicity and 240 permutations
+archive-inventory  > Test suite inventory-tests passed
+interactive-process> Test suite interactive-tests passed
+cabal-origin       > PASS graph, source kinds, conflicts, disk substitutions and all 640 incomplete prefixes
+cabal-origin       > Test suite origin-tests passed
+quint-tlc          > Test suite process-tests passed
+Completed 8 action(s).
+interactive-tests -N1 passed
+process-tests -N1 passed
+interactive-tests -N4 passed
+process-tests -N4 passed
+A/run.sh
+A/buffered.sh
+A/public.sh
+B/probe.sh
+B/origin.sh
+B/cleanup.sh
+A/challenge.sh
+B/challenge.sh
+controls/stage.sh
+8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  cache/apalache.tgz
+f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5  cache/quint-linux-amd64
+typed JSON bytes 10082
+("healthy",Right (),0)
+("lock",Right (),1)
+("lockfail",Left user error (PRIMARY CALLBACK FAILURE),1)
+killpg(1726280) at ECHILD; injecting EPERM
+["1726387","(sleep)","Z","1726275"]
+Just (Exited ExitSuccess)
+callback raising ORIGINAL
+(Left user error (ORIGINAL),1799,"ms")
+("TLC with named pipe trace, 600ms outer timeout",Just (Result {exitCode = ExitSuccess, diagnostics = "TLC ran\n", coverage = Nothing, traceJSON = Just ""}))
+valid accepted True = True
+empty-first accepted True = True
+user error (test: checkout directory mismatch)
+Left user error (/bin/sh -c echo MARKER >&2; exec sleep 1.6 timed out after 1s
+Left signalProcessGroup: permission denied (Operation not permitted)
+(1728242,False,[True,True],True,Left user error (ORIGINAL),5001,True)
+(1728245,True,[False,False],True,Left user error (ORIGINAL),6500,False)
+residual workspaces 3
+PASS fresh Cabal install, library and executable receipts, binary and stale receipt controls
+plan-missing exit=1 verify: evidence/installed.json: withBinaryFile: does not exist (No such file or directory)
+plan-short exit=1 verify: user error (evidence/installed.json: Unexpected end-of-input while parsing string literal)
+plan-ambiguous exit=1 verify: user error (ambiguous origin-probe lib)
+plan-conflict exit=1 verify: user error (evidence/installed.json: Error in $: conflicting origins or revisions for ("origin-probe","1.0"))
+plan-restored exit=0 PASS fresh Cabal install, library and executable receipts, binary and stale receipt controls
+receipt-missing exit=1 verify: <scratch>/installation/store/ghc-9.10.3-1be3/origin-probe-1.0-a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161/cabal-hash.txt: getFileStatus: does not exist (No such file or directory)
+receipt-short exit=1 verify: user error (origin-probe-1.0-a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161: receipt package mismatch)
+receipt-duplicate exit=1 verify: user error (origin-probe-1.0-a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161: missing or repeated receipt field pkgid)
+receipt-conflict exit=1 verify: user error (origin-probe-1.0-a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161: receipt dependencies mismatch)
+receipt-denied exit=1 verify: <scratch>/installation/store/ghc-9.10.3-1be3/origin-probe-1.0-a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161/cabal-hash.txt: withBinaryFile: permission denied (Permission denied)
+receipt-restored exit=0 PASS fresh Cabal install, library and executable receipts, binary and stale receipt controls
+Pinned observations reproduced
+
+Partial download and peer cancellation
+deliberate download failure
+pair: user error (curl -fsSL --retry 2 --max-time 120 -o <scratch>/controls/cache/.download-991f900c632440b8/quint-linux-amd64 https://github.com/quint-co/quint/releases/download/v0.35.1/quint-linux-amd64 failed (ExitFailure 43)
+PASS two distinct sessions, first failure retained, no surviving marker or staged asset
+
+Signal failure and reaping
+-- ordinary nonzero command
+killpg(1726280) at ECHILD; injecting EPERM
+(Left signalProcessGroup: permission denied (Operation not permitted),1,"ms")
+-- internal timeout at 1s
+killpg(1726281) at live; injecting EPERM
+(Left signalProcessGroup: permission denied (Operation not permitted),1702,"ms")
+-- external timeout at 0.1s
+killpg(1726365) at live; injecting EPERM
+(Left signalProcessGroup: permission denied (Operation not permitted),603,"ms")
+-- outer timeout at 1.2s during failed cleanup
+killpg(1726387) at live; injecting EPERM
+(Right Nothing,1201,"ms")
+["1726387","(sleep)","Z","1726275"]
+Just (Exited ExitSuccess)
+-- interactive callback failure
+killpg(1726486) at live; injecting EPERM
+killpg(1726486) at live; injecting EPERM
+(Left user error (ORIGINAL),401,"ms")
+
+Interactive comparison
+Quint healthy group signal, internal timeout
+Left user error (/bin/sh -c echo MARKER >&2; exec sleep 1.6 timed out after 1s
+MARKER
+)
+interactive healthy group signal, full buffered pipe
+(1728090,True,[True,True],False,Left user error (ORIGINAL),501,False)
+Quint injected EPERM, internal timeout
+inject EPERM for group 1728111
+Left signalProcessGroup: permission denied (Operation not permitted)
+interactive EPERM, two equally long-lived peers and full pipes
+inject EPERM for group 1728242
+inject EPERM for group 1728242
+inject EPERM for group 1728245
+inject EPERM for group 1728245
+(1728242,False,[True,True],True,Left user error (ORIGINAL),5001,True)
+(1728245,True,[False,False],True,Left user error (ORIGINAL),6500,False)
+(1728242,"still in proc",False)
+(1728245,"still in proc",False)
+
+Installed fixture
+Running cabal sdist --output-directory=<scratch>/installation/installed
+Running cabal --store-dir=<scratch>/installation/store install exe:origin-probe --builddir=<scratch>/installation/installed/build --installdir=<scratch>/installation/installed/bin --install-method=copy --offline --index-state=2026-12-23T20:56:35Z
+PASS fresh Cabal install, library and executable receipts, binary and stale receipt controls
+e8693a5a754f1c1e19f361d198edc539fb40ad5dd5737636c18ccbbe8eb01e1f  evidence/installed.json
+a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161  evidence/origin-probe-1.0-a85cf1e8f251436a2521452dfd00bf1ca306c0a11367c7bf4d1a39e285876161.txt
+93c3e1bf85369de7477e1a8543a137f5500a74b58ec4393b0287c686cd5f8930  evidence/origin-probe-1.0-e-origin-probe-93c3e1bf85369de7477e1a8543a137f5500a74b58ec4393b0287c686cd5f8930.txt
+plan-missing exit=1 verify: evidence/installed.json: withBinaryFile: does not exist (No such file or directory)

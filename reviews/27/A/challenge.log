@@ -1,0 +1,8 @@
+writable archive, jar + TLA, no residue = True
+jar exists, callback entered despite missing TLA = True
+readonly archive member directory, jar + TLA, successful callback, leftover jar = True
+cancelled callback reached and cancellation preserved despite second leftover = True
+valid accepted True = True
+errors-first accepted False = True
+empty-first accepted True = True
+empty-first-nonzero accepted False = True

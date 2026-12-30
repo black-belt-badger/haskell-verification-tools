@@ -1,0 +1,5 @@
+-- interactive callback failure followed by a blocked final flush
+callback raising ORIGINAL
+killpg(1673952) at live; injecting EPERM
+killpg(1673952) at live; injecting EPERM
+(Left user error (ORIGINAL),1803,"ms")

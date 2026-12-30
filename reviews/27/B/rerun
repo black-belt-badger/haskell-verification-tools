@@ -1,0 +1,40 @@
+-- valid
+TypecheckResult {typedJSON = "{\"stage\":\"typechecking\",\"errors\":[],\"modules\":[{\"name\":\"Example\",\"declarations\":[]}],\"table\":{},\"types\":{},\"effects\":{}}", typecheckDiagnostics = "diagnostic\n"}
+-- nonzero
+user error (quint typecheck Fixture.qnt (ExitFailure 23): command failed despite valid output
+diagnostic
+)
+
+-- unreadable
+<scratch>/run.br41Oe/tmp/quint-tlc-f3de1e3d0ed874cb/typed.json: withBinaryFile: permission denied (Permission denied)
+
+-- duplicate
+TypecheckResult {typedJSON = "{\"stage\":\"typechecking\",\"errors\":[],\"errors\":[{\"explanation\":\"bad\"}],\"modules\":[{\"name\":\"Example\",\"declarations\":[]}],\"table\":{},\"types\":{},\"effects\":{}}", typecheckDiagnostics = "diagnostic\n"}
+-- malformed-errors
+user error (quint typecheck Fixture.qnt (ExitFailure 23): invalid Quint output: Error in $: key "explanation" not found
+diagnostic
+)
+
+-- lost log + exit
+<scratch>/run.br41Oe/tmp/command1657667-15.log: withBinaryFile: does not exist (No such file or directory)
+
+-- lost log + timeout
+<scratch>/run.br41Oe/tmp/command1657667-16.log: withBinaryFile: does not exist (No such file or directory)
+
+-- missing module
+False
+-- non-file trace
+Result {exitCode = ExitFailure 12, diagnostics = "Error: diagnostic\n", coverage = Nothing, traceJSON = Nothing}
+-- FIFO trace, external timeout
+Just (Result {exitCode = ExitFailure 12, diagnostics = "Error: diagnostic\n", coverage = Nothing, traceJSON = Just ""})
+-- unreadable trace
+<scratch>/run.br41Oe/tmp/quint-tlc-84cbb722ba0d8569/tlc-1e484be5065cd015/trace.json: withBinaryFile: permission denied (Permission denied)
+
+-- cleanup denial after callback success
+()
+-- cleanup denial after callback failure
+user error (PRIMARY)
+
+-- workspace mode denial after callback success
+()
+["quint-tlc-c50e46e7b58f3263","quint-tlc-86a646e38924313a","quint-tlc-888b2873a9b11a66"]

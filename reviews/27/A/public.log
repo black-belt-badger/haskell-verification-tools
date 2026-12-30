@@ -1,0 +1,8 @@
+("TLC with named pipe trace, 600ms outer timeout",Just (Result {exitCode = ExitSuccess, diagnostics = "TLC ran\n", coverage = Nothing, traceJSON = Just ""}))
+Result {exitCode = ExitSuccess, diagnostics = "TLC ran\n", coverage = Nothing, traceJSON = Nothing}
+Result {exitCode = ExitSuccess, diagnostics = "TLC ran\n", coverage = Nothing, traceJSON = Nothing}
+TypecheckResult {typedJSON = "{\"stage\":\"typechecking\",\"errors\":[],\"modules\":[{\"name\":\"Example\",\"declarations\":[]}],\"table\":{},\"types\":{},\"effects\":{}}\n", typecheckDiagnostics = ""}
+["quint-tlc-3f55d20fcc39f83c"]
+["quint-tlc-46f8715590608117","quint-tlc-3f55d20fcc39f83c"]
+Left user error (ORIGINAL)
+["quint-tlc-46f8715590608117","quint-tlc-3f55d20fcc39f83c","quint-tlc-f9354fab9e980c7a"]
