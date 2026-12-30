@@ -22,6 +22,14 @@ jobs:
           enable-stack: true
           cabal-update: false
       - run: stack --system-ghc --no-install-ghc --lock-file error-on-write test
+      - name: Prepare pinned SEC/EDGAR and Ollama archive reviewers
+        run: |
+          mkdir "$RUNNER_TEMP/reviewers"
+          ./checks/families/prepare.sh "$RUNNER_TEMP/reviewers"
+      - name: Compare both source archive policies offline
+        run: |
+          timeout -k 5s 90s "$RUNNER_TEMP/reviewers/sec-edgar"
+          timeout -k 5s 90s "$RUNNER_TEMP/reviewers/ollama"
       - name: Replay packaged archive inventory checks in two locales
         # A caller's selected project must not override the isolated consumer.
         env:
