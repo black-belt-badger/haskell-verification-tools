@@ -43,4 +43,16 @@ REVIEW_ASSETS="$HOME/.cache/quint-tlc" ./reviews/27/replay.sh
 
 The [reconciliation transcript](observations.txt) contains the final run with scratch paths shortened. Published first-pass logs omit build banners, call stacks and absolute machine paths. The full [previous push CI](https://github.com/black-belt-badger/haskell-verification-tools/actions/runs/52676850071) and [independent consumer](https://github.com/black-belt-badger/haskell-verification-tools/actions/runs/52676850071/job/163021132255) are prior evidence. This review used local stubs for malformed compiler outputs and link-time fault injection confined to probe binaries. It did not induce group ID reuse, send signals to unrelated processes, simulate permanent kernel stalls or rerun online adopter builds. No actual pinned compiler was seen producing contradictory JSON. Synthetic checkout stat failure lost context without validating an incorrect origin. There is no demonstrated incomplete plan or receipt success. A cancellation at an arbitrary byte inside a regular-file receipt read, startup allocation failures and live permission changes outside controlled fixtures remain untested.
 
-The [downstream Counter and release handoff](https://github.com/black-belt-badger/black-belt-badger/issues/29) and [companion review](https://github.com/black-belt-badger/black-belt-badger/issues/32) remain with BBB. Shared verification fixes are tracked individually from #27. No downstream adoption or retirement was performed.
+The [downstream Counter](https://github.com/black-belt-badger/black-belt-badger/issues/29), [joint release consumer](https://github.com/black-belt-badger/black-belt-badger/issues/30) and [companion review](https://github.com/black-belt-badger/black-belt-badger/issues/32) remain with BBB. Shared verification fixes are tracked individually from #27. No downstream adoption or retirement was performed.
+
+## Follow-up issues
+
+Start with [signal ordering](https://github.com/black-belt-badger/haskell-verification-tools/issues/35), [bounded reaping](https://github.com/black-belt-badger/haskell-verification-tools/issues/36) and [failure precedence](https://github.com/black-belt-badger/haskell-verification-tools/issues/37). Coordinate these changes in the shared Quint process runner. The other findings have separate ownership and controls.
+
+| Owner | Findings |
+| --- | --- |
+| Interactive processes | [Buffered close before reaping](https://github.com/black-belt-badger/haskell-verification-tools/issues/38) |
+| Quint session | [Workspace cleanup](https://github.com/black-belt-badger/haskell-verification-tools/issues/39), [missing compiler artifacts](https://github.com/black-belt-badger/haskell-verification-tools/issues/40) |
+| Quint typechecker | [Contradictory JSON keys](https://github.com/black-belt-badger/haskell-verification-tools/issues/41), [lost diagnostics](https://github.com/black-belt-badger/haskell-verification-tools/issues/42) |
+| TLC evidence | [Invalid or unreadable traces](https://github.com/black-belt-badger/haskell-verification-tools/issues/43) |
+| Cabal origin | [Lost checkout lookup cause](https://github.com/black-belt-badger/haskell-verification-tools/issues/44) |
