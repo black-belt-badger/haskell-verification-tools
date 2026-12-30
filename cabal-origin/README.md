@@ -78,6 +78,46 @@ compiler's store directory, e.g. `store/ghc-9.10.3-1be3` on the test host.
 Use `verifyBinary` with the intended output root, then `verifyFile` to
 compare an installed copy or data file with a known digest.
 
+### Project checkouts and build styles
+
+Use `readPlanAt projectRoot planFile` or `decodePlanAt projectRoot bytes`
+when Cabal records relative checkouts. Supply the absolute directory
+containing the project file. Only local checkout paths can be relative.
+`readPlan` and `decodePlan` still require absolute paths. The decoder
+anchors paths without filesystem IO. Check each selected directory with
+`verifyOrigin` and an independently expected path.
+
+```haskell
+checkCheckout :: FilePath -> FilePath -> FilePath -> IO Origin
+checkCheckout root file expected = do
+  plan <- readPlanAt root file
+  (library, _) <- either fail pure (select plan "hekate-client" "lib")
+  verifyOrigin library "0.1.0.0" (FromCheckout expected)
+```
+
+`buildStyle` returns `Just Global`, `Just Local` or `Just Inplace` for
+configured units and `Nothing` for pre-existing units. Inspect `origin`
+separately. For example, a Hackage unit can have a local build style.
+`storeUnit u` still tests for a global build. Tests that previously
+updated the Boolean field can now use `u { buildStyle = Just Local }`.
+
+The [external Hekate consumer](../checks/cabal-origin/hekate/Main.hs)
+uses a joint plan produced by `./tools/verify-release package "$evidence"`
+at [Hekate f5d9157](https://github.com/black-belt-badger/hekate/tree/f5d91574049de275b1016fc0dad6134c081a8ef3).
+With `jq` installed, run this from a clean tools checkout at a published
+commit, passing the absolute path to the saved plan.
+
+```sh
+./checks/cabal-origin/hekate/replay.sh "$evidence/joint-plan.json"
+```
+
+The script pins both libraries to the checkout's full Git revision in
+a fresh Stack project. It checks the Hekate local package set with
+in-place and local builds of the same Hackage dependency. It also
+compares absolute and relative spellings of three temporary checkouts
+from a directory containing decoys. Missing and misdirected checkouts
+must fail verification.
+
 ## Contract and limits
 
 - `decodePlan` accepts strict JSON for the tested Cabal 3.16 plan family.
