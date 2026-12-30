@@ -20,6 +20,14 @@ This bound covers reaping only. A failed signal can leave the child alive.
 Allow space in the system temporary directory for extracted tools and
 traces. `TMPDIR` can point elsewhere.
 
+The runner returns ordinary exit codes and combined output to its caller.
+If cleanup or log collection fails, the error includes the command, its
+exit status or deadline, secondary errors and available output. Even a
+zero exit then fails verification. A separate reader retains diagnostics
+if the log is unlinked. Cancellation propagates with its original identity.
+At the runner boundary, GHC exception context carries the command,
+diagnostics and any secondary failures.
+
 Add the following to the verification project's stack.yaml, substituting
 the full tested commit from this public repository. The verification executable depends on `quint-tlc`.
 
@@ -55,7 +63,7 @@ Failures raise an IO exception. Quint errors written only to JSON include
 the first available source location with one-based line and column.
 The typecheck deadline is 120 seconds,
 separate from the 180-second download and 90-second digest deadlines.
-The process group and workspace are cleaned up on return or cancellation.
+The runner attempts group and workspace cleanup on return or cancellation.
 
 For a clean consumer, copy [Main.hs](../checks/quint-typecheck/Main.hs)
 and [quint-typecheck.cabal](../checks/quint-typecheck/quint-typecheck.cabal)

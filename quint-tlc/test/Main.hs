@@ -2,15 +2,18 @@ module Main (main) where
 
 import Verification.Quint.Process
 import Verification.Quint.Typecheck
-import Control.Concurrent (threadDelay)
-import Control.Exception (IOException, bracket, displayException, try)
-import Control.Monad (unless, void)
+import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Exception (AsyncException(UserInterrupt), IOException, bracket, displayException,
+                          fromException, someExceptionContext, throwTo, try)
+import Control.Exception.Context (displayExceptionContext)
+import Control.Monad (forM_, unless, void)
 import qualified Data.ByteString.Char8 as BS
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Foreign.C.Types (CInt(..))
-import System.Directory (doesFileExist)
+import System.Directory (doesFileExist, listDirectory, removeFile)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
+import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Timeout (timeout)
@@ -19,6 +22,7 @@ main :: IO ()
 main = withSystemTempDirectory "quint-process-test" $ \work -> do
   orderTests work
   reaperTests work
+  outcomeTests work
   typecheckTests work
   let child = "(sleep 2; touch escaped) & "
   (code, out) <- runLogged work Nothing 5 "sh" ["-c", child ++ "echo failed >&2; exit 3"]
@@ -85,9 +89,63 @@ reaperTests work = do
   check "bounded cleanup" $ do
     result <- timeout 4000000 (try (command "5"))
     pure $ case result of
-      Just (Left err) -> "reap" `isInfixOf` displayException (err :: IOException)
+      Just (Left err) -> all (`isInfixOf` displayException (err :: IOException))
+        ["timed out after 1s", "group stop failed", "reap failed"]
       _ -> False
   putStrLn "PASS supervised reap after caller cancellation and cleanup deadline"
+
+-- Real group cleanup or injected EPERM, each with a present or unlinked
+-- log. Only the child knows the marker as one contiguous string.
+outcomeTests :: FilePath -> IO ()
+outcomeTests root = forM_ [False, True] $ \deny -> forM_ [False, True] $ \lost ->
+  withTempDirectory root "outcome" $ \work -> do
+    let prefix = "printf 'MAR%s\\n' KER >&2; " ++
+          if lost then "rm -- \"$(readlink /proc/$$/fd/1)\" || exit 99; " else ""
+        run seconds body = runLogged work Nothing seconds "sh" ["-c", prefix ++ body]
+        command body = "sh -c " ++ prefix ++ body
+        secondary msg = and
+          [ ("group stop failed" `isInfixOf` msg) == deny
+          , ("log path failed" `isInfixOf` msg) == lost
+          , "MARKER\n" `isInfixOf` msg ]
+        observe expected action = bracket (observeStart (if deny then 1 else 2))
+          (\_ -> do
+            state <- observeFinish
+            unless (state == expected) $ fail ("unexpected child state " ++ show state))
+          (const action)
+        check body expected primary = do
+          result <- observe (maybe 0 (const 1) expected) (timeout 4000000 (try (run 1 body)))
+          case result of
+            Just (Right (code, out)) | not (deny || lost), Just code == expected,
+                                       out == BS.pack "MARKER\n" -> pure ()
+            Just (Left err) | deny || lost || expected == Nothing,
+                              let msg = ioeGetErrorString err,
+                              (command body ++ primary ++ "\n") `isPrefixOf` msg, secondary msg -> pure ()
+            _ -> fail ("unexpected command outcome " ++ show result)
+    check "exit 17" (Just (ExitFailure 17)) " exited (ExitFailure 17)"
+    check "exit 23" (Just (ExitFailure 23)) " exited (ExitFailure 23)"
+    check "exit 0" (Just ExitSuccess) " exited (ExitSuccess)"
+    check "exec sleep 1.6" Nothing " timed out after 1s"
+    cancelled <- observe 0 (timeout 300000 (run 5 "exec sleep 1"))
+    unless (cancelled == Nothing) $ fail "lost outer timeout token"
+    let ready = work </> "ready"
+        body = "touch ready; exec sleep 1.6"
+        started = doesFileExist ready >>= \ok -> unless ok (threadDelay 10000 >> started)
+    result <- observe 0 $ do
+      done <- newEmptyMVar
+      tid <- forkFinally (run 5 body) (putMVar done)
+      active <- timeout 800000 started
+      unless (active == Just ()) $ fail "child did not start"
+      throwTo tid UserInterrupt
+      timeout 4000000 (takeMVar done)
+    case result of
+      Just (Left err) | fromException err == Just UserInterrupt,
+                        let context = displayExceptionContext (someExceptionContext err),
+                        command body `isInfixOf` context, secondary context -> pure ()
+      _ -> fail ("lost cancellation or its context " ++ show result)
+    removeFile ready
+    remaining <- listDirectory work
+    unless (null remaining) $ fail ("residual logs " ++ show remaining)
+    putStrLn ("PASS primary outcomes and diagnostics, denied=" ++ show deny ++ ", lost=" ++ show lost)
 
 -- Exercise the private command boundary without replacing the public
 -- digest check or requiring release downloads in the fast test suite.
