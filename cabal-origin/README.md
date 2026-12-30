@@ -1,9 +1,19 @@
 # Cabal origin verification
 
-Use this library in a verification component to check what Cabal selected
-and what it installed. The calling project owns the expected package
-graph, trusted pins, public/private boundaries, extraction policy and CLI
-behaviour. A successful solve alone says nothing about an installation.
+Did the test use the library you just edited? Give this library Cabal's
+build plan, the project root and the package source you expect. It can
+trace a dependency to its origin and check installation records and files
+against independent expectations.
+
+For example, the [checkout check](#project-checkouts-and-build-styles)
+resolves a relative path from the project root. A match returns the
+verified origin. A different checkout with the same package name and
+version fails. A plan alone cannot confirm which files were installed.
+
+The caller supplies trusted revisions, component boundaries and the
+expected package graph. The [local tests](test/Main.hs) run offline once
+Stack has the dependencies. The installation replay also fetches real
+projects and packages.
 
 ## Run from a clean checkout
 

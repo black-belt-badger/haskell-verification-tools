@@ -1,5 +1,17 @@
 # Haddock bundles
 
+Will readers be able to follow the links after you publish? Give
+`check-markdown` one extracted source distribution to check local links.
+For a release with two related packages, `pack` prepares Haddock API
+documentation archives and `check` verifies links between them. The
+release owner specifies which pages, assets and routes must be present.
+
+For example, a guide linking to a packaged file passes and prints a
+summary. Remove that target and the check exits with code 1, identifying
+the page and broken link. The [example tests](../checks/haddock/markdown.sh)
+fetch pinned sources during setup. The checks run offline and skip
+external websites.
+
 Use Linux with Stack 3.11.1, GHC 9.10.3 and `cmark-gfm` on PATH.
 
 ## Check one extracted source distribution

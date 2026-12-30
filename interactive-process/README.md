@@ -1,9 +1,19 @@
 # Interactive verification processes
 
-Use `Verification.Process.Interactive` in a threaded Linux verifier that must
-drive a child through stdin and inspect stdout and stderr independently.
-The [Quint runner](../quint-tlc/src/Verification/Quint/Process.hs) continues
-to use a single combined log with stdin disabled for compiler invocations.
+Use `Verification.Process.Interactive` to test a program that needs input
+while it writes output and diagnostics. Pass the child command, a deadline
+and a function that drives its three binary streams. The caller decides
+what each response and exit code mean.
+
+In the [example](#use-from-stack), the verifier reads a greeting before
+sending the final input. A responsive child returns its status and captured
+output. If a read stalls until the deadline, the runner raises `ChildTimeout`.
+This requires a threaded Linux executable. The [tests](test/Main.hs) run
+local children offline after the build. The separate replay downloads
+pinned programs.
+
+For compiler invocations with no input and one combined log, see the
+[Quint runner](../quint-tlc/src/Verification/Quint/Process.hs).
 
 ## Run from a clean checkout
 

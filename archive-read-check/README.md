@@ -1,5 +1,23 @@
 # Archive read verification
 
+A reviewer can reject a large archive after reading far more than it
+needs. The `check-archive-reads` command measures how much the SEC/EDGAR
+reviewer reads from a regular file and a named pipe. It expects that
+reviewer's command interface. The reviewer owns the rules for accepting
+and staging a package.
+
+A passing run ends with `9 cases completed, 0 I/O budget mismatches`.
+For example, the reviewer should accept the exact limit. For a pipe with
+127 additional bytes it may read one extra byte to detect the excess.
+Consuming the remaining 126 would fail the test.
+
+The [CI example](../.github/workflows/ci.yml) fetches a pinned checkout and
+builds the reviewer, archive and inventory. With those inputs prepared,
+the command runs offline. It compiles the bundled read counter with `cc`
+and uses GNU `sha256sum` for the archive digest.
+
+## Run the checks
+
 Run on Linux with Stack 3.11.1, GHC 9.10.3, a C compiler and GNU coreutils.
 Use a compiled SEC/EDGAR `ci/ReviewArchive.hs`, its source checkout, and
 the Cabal source archive and file inventory generated from that checkout.

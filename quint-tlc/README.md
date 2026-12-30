@@ -1,8 +1,20 @@
 # Quint and TLC runner
 
-Use this tools-only library to obtain typed Quint JSON or compile a model
-once and run several TLC configurations against it. Model owners interpret
-the IR, select invariants and decide whether results match their expectations.
+Use this library to check a Quint model before exploring its behavior.
+Give `typecheckModel` a source path to get typed JSON. For a model check,
+compile once, then supply the initial action, next step and invariants
+to TLC, the TLA+ model checker. Your project decides which outcomes and
+traces satisfy its requirements.
+
+In the [Beacon example](../checks/quint-consumer/Beacon.qnt), a counter
+cycles through zero, one and two. The rule `inRange` holds. The stricter
+`belowTwo` fails at two. The [consumer](../checks/quint-consumer/Main.hs)
+requires exit 12, the named violation and the path `[0,1,2]`. An unrelated
+error or missing trace fails the example.
+
+The [artifact tests](test/artifacts/Main.hs) run offline with local
+stand-ins after the build. The real example downloads pinned tools on
+its first run. Standalone typechecking needs no Java installation.
 
 ## Build a consumer
 
