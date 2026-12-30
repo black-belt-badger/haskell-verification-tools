@@ -105,6 +105,45 @@ trace bytes. Check the exit code, named invariant, completion/coverage and
 project-specific trace before accepting a result. A subprocess timeout or
 setup failure raises an IO exception with the failing command and log.
 
+### Independent Stack consumer
+
+From a clean checkout of a commit available on the public Git remote, use
+the toolchain above, Git and network access to Stack dependencies and
+GitHub releases. Run both commands from the repository root.
+
+```sh
+stack --system-ghc --no-install-ghc --lock-file error-on-write test quint-tlc
+./checks/quint-consumer/replay.sh
+```
+
+The first command covers process failures, timeouts and descendant cleanup.
+The [replay](../checks/quint-consumer/replay.sh) copies only the
+[threaded executable](../checks/quint-consumer/quint-consumer.cabal),
+[checks](../checks/quint-consumer/Main.hs) and [Beacon model](../checks/quint-consumer/Beacon.qnt)
+into an empty project. It uses the Stack configuration above with the full
+`git rev-parse HEAD` commit. It preserves the snapshot lock, resolves the Git
+pin, then builds with `--lock-file error-on-write`. CI tests the PR head
+and repeats on the landed commit. For adoption, pin the full landed SHA
+after green push CI and commit your verification project's generated lock.
+Keep this dependency out of published application libraries.
+
+Each timed pair compiles Beacon twice with distinct endpoints and workspaces.
+Both sessions must be live before either proceeds. Each requires `inRange`
+to finish with 4 generated states, 3 distinct and 0 queued, then `belowTwo`
+to exit 12 with the named violation and levels `[0,1,2]`. An unknown
+invariant, unrelated exit, incomplete coverage and missing, malformed or
+incorrect traces must all fail verification. The replay checks cleanup,
+repeats with downloads disabled and finally damages its disposable cached
+Quint to check digest rejection. The cache path contains a literal backslash.
+Model-specific assertions stay in this example.
+
+Setup time includes Stack resolution and build. The cold pair includes
+downloads and the warm pair reuses both assets. Both include compilation,
+TLC and cleanup. The locked project has 77 Stack entries, adding only
+`async` and the example itself to the library's 75. The two cached assets
+occupy about 319 MiB. Allow additional temporary space for two private
+copies, extracted distributions and traces.
+
 ## Shared cache
 
 Set `QUINT_TOOLS_DIR` to reuse an existing tool cache (the default is
@@ -115,3 +154,9 @@ runs may download the same asset twice. Each verifies before atomic
 publication. Warm runs verify their private copy before executing or
 extracting it. On a digest mismatch inspect and remove the bad cache entry
 before retrying. Domain fixtures and expectations belong in the consumer.
+
+For adopter CI, key the asset cache by platform and full tools revision,
+for example `quint-tlc-linux-x86_64-<full commit>`. Avoid partial-key
+fallbacks across revisions. Cache only `quint-linux-amd64` and `apalache.tgz`.
+Keep Stack caches separate and discard workspaces and traces after each run.
+The independent replay always starts with its own empty cache.
