@@ -55,12 +55,15 @@ extra-deps:
 ```
 
 ```sh
-stack --system-ghc --no-install-ghc --local-bin-path "$PWD/bin" install haddock-bundles
-./bin/haddock-bundles check-markdown "$ROOT"
+stack --system-ghc --no-install-ghc build haddock-bundles
+tool="$(stack --system-ghc --no-install-ghc path --snapshot-install-root)/bin/haddock-bundles"
+"$tool" check-markdown "$ROOT"
 ```
 
+The executable is a Git dependency in this project. Read it directly from
+the snapshot so the same command works when Stack reuses a cached build.
 Commit the generated Stack lock and use `--lock-file error-on-write` for
-subsequent installs. `unix` is a direct dependency for file type checks.
+subsequent builds. `unix` is a direct dependency for file type checks.
 The locked repository dependency list is unchanged.
 
 ### Replay standalone Markdown checks
