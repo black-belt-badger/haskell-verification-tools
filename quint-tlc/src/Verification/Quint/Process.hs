@@ -1,8 +1,9 @@
-module Verification.Quint.Process (runLogged, requireSuccess) where
+module Verification.Quint.Process (runLogged, runLoggedIn, requireSuccess) where
 
 import Control.Exception (bracket, finally, mask)
 import Control.Monad (unless, void)
 import qualified Data.ByteString.Char8 as BS
+import Foreign.C.String (peekCString, withCString)
 import System.Exit (ExitCode(..))
 import System.IO (hClose)
 import System.IO.Error (catchIOError, isDoesNotExistError)
@@ -15,10 +16,19 @@ import System.Timeout (timeout)
 -- Each invocation owns its process group, including Quint's Java subprocess.
 runLogged :: FilePath -> Maybe [(String, String)] -> Int -> FilePath -> [String]
           -> IO (ExitCode, BS.ByteString)
-runLogged work environment seconds command args =
+runLogged work = runLoggedIn work (Just work)
+
+-- A relative model path must retain its meaning without putting logs
+-- or generated files in the caller's source directory.
+runLoggedIn :: FilePath -> Maybe FilePath -> Maybe [(String, String)] -> Int -> FilePath -> [String]
+            -> IO (ExitCode, BS.ByteString)
+runLoggedIn work directory environment seconds command args =
   withTempFile work "command.log" $ \path output -> do
+    -- process encodes argv with the foreign encoding. Under LC_ALL=C this
+    -- can silently drop characters and select a different existing model.
+    mapM_ checkArgument (command : args)
     let spec = (proc command args)
-          { cwd = Just work, env = environment, std_in = NoStream
+          { cwd = directory, env = environment, std_in = NoStream
           , std_out = UseHandle output, std_err = UseHandle output
           , create_group = True }
     status <- mask $ \restore -> bracket
@@ -36,6 +46,10 @@ runLogged work environment seconds command args =
       Just code -> pure (code, logBytes)
       Nothing -> ioError . userError $
         unwords (command : args) ++ " timed out after " ++ show seconds ++ "s\n" ++ BS.unpack logBytes
+  where
+    checkArgument arg = do
+      actual <- withCString arg peekCString
+      unless (actual == arg) $ fail "Lossy process argument encoding. Use UTF-8 and avoid NUL."
 
 requireSuccess :: FilePath -> Maybe [(String, String)] -> Int -> FilePath -> [String] -> IO BS.ByteString
 requireSuccess work environment seconds command args = do

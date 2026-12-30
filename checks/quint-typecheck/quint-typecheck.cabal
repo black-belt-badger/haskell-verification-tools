@@ -1,0 +1,10 @@
+cabal-version: 3.0
+name: quint-typecheck
+version: 0.1.0.0
+build-type: Simple
+
+executable quint-typecheck
+  main-is: Main.hs
+  default-language: Haskell2010
+  ghc-options: -Wall -Wcompat -Werror -threaded
+  build-depends: base, bytestring, quint-tlc
