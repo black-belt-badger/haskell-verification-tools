@@ -12,8 +12,13 @@ gzip. The consuming executable needs the threaded RTS for bounded
 subprocess waits (set `ghc-options: -threaded`). The runner needs Linux
 `pidfd_open` support (kernel 5.3 or later and the glibc `sys/pidfd.h`
 header, available on Ubuntu 24.04). It observes exit without reaping the
-leader, signals the owned group, then reaps the leader. Allow space in the system
-temporary directory for extracted tools and traces; TMPDIR can point elsewhere.
+leader and signals the owned group before reaping. After the last signal
+attempt a separate worker owns the final wait. The caller waits up to two
+additional seconds for that result. On cancellation or expiry the worker
+continues until the child exits, provided the verifier stays running.
+This bound covers reaping only. A failed signal can leave the child alive.
+Allow space in the system temporary directory for extracted tools and
+traces. `TMPDIR` can point elsewhere.
 
 Add the following to the verification project's stack.yaml, substituting
 the full tested commit from this public repository. The verification executable depends on `quint-tlc`.

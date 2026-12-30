@@ -18,6 +18,7 @@ import System.Timeout (timeout)
 main :: IO ()
 main = withSystemTempDirectory "quint-process-test" $ \work -> do
   orderTests work
+  reaperTests work
   typecheckTests work
   let child = "(sleep 2; touch escaped) & "
   (code, out) <- runLogged work Nothing 5 "sh" ["-c", child ++ "echo failed >&2; exit 3"]
@@ -33,7 +34,8 @@ main = withSystemTempDirectory "quint-process-test" $ \work -> do
   leaked <- doesFileExist (work </> "cancel-leak")
   unless (not leaked) $ fail "a typecheck descendant survived cancellation"
 
-foreign import ccall unsafe "observe_start" observeStart :: IO ()
+foreign import ccall unsafe "observe_start" observeStart :: CInt -> IO ()
+foreign import ccall unsafe "observe_current" observeCurrent :: IO CInt
 foreign import ccall unsafe "observe_finish" observeFinish :: IO CInt
 
 -- A stop must see an exited (1) or live (0) direct child, never ECHILD
@@ -41,7 +43,7 @@ foreign import ccall unsafe "observe_finish" observeFinish :: IO CInt
 orderTests :: FilePath -> IO ()
 orderTests work = do
   let run seconds body = runLogged work Nothing seconds "sh" ["-c", body]
-      observe label expected action = void $ bracket observeStart
+      observe label expected action = void $ bracket (observeStart 0)
         (\_ -> do
           state <- observeFinish
           unless (state == expected) $
@@ -62,6 +64,30 @@ orderTests work = do
     result <- timeout 300000 (run 4 "exec sleep 1")
     unless (result == Nothing) $ fail "expected cancellation"
   putStrLn "PASS leader waitable at stop and reaped on return for exit, failure, timeout and cancellation"
+
+-- Inject a denied stop in the test binary only. These children exit by
+-- themselves. The observer never waits on behalf of the production reaper.
+reaperTests :: FilePath -> IO ()
+reaperTests work = do
+  let command duration = runLogged work Nothing 1 "sleep" [duration]
+      awaitReap = do
+        state <- observeCurrent
+        unless (state == -1) (threadDelay 20000 >> awaitReap)
+      check label action = void $ bracket (observeStart 1) (const observeFinish) $ \_ -> do
+        ok <- action
+        live <- observeCurrent
+        unless (ok && live == 0) $ fail (label ++ ": expected return while child was live")
+        reaped <- timeout 4000000 awaitReap
+        unless (reaped == Just ()) $ fail (label ++ ": no background reap")
+  check "cancel during release" $ do
+    result <- timeout 1500000 (command "2.2")
+    pure (result == Nothing)
+  check "bounded cleanup" $ do
+    result <- timeout 4000000 (try (command "5"))
+    pure $ case result of
+      Just (Left err) -> "reap" `isInfixOf` displayException (err :: IOException)
+      _ -> False
+  putStrLn "PASS supervised reap after caller cancellation and cleanup deadline"
 
 -- Exercise the private command boundary without replacing the public
 -- digest check or requiring release downloads in the fast test suite.
