@@ -177,6 +177,30 @@ typecheckTests root = do
   result <- fresh ("test \"$4\" = relative/Example.qnt || exit 97\n" ++ output good)
   unless (typedJSON result == BS.pack good && typecheckDiagnostics result == BS.pack "diagnostic\n") $
     fail "lost original JSON or diagnostics"
+  -- #27: a successful command reported both success and failure. Neither
+  -- key order may turn that ambiguous output into a TypecheckResult.
+  let failure = "[{\"explanation\":\"failure\"}]"
+      conflict = envelope "typechecking" ("[],\"errors\":" ++ failure) one maps
+      duplicate key json = bad ("duplicate JSON key " ++ show key) json
+      moduleWith fields = envelope "typechecking" "[]" ("[{" ++ fields ++ "}]") maps
+      valid = " \n" ++ envelope "typechecking" "[]"
+        "[{\"name\":\"Ex\\u0061mple\",\"declarations\":[]},{\"name\":\"Other\",\"declarations\":[]}]" maps ++ "\n"
+  checked <- timeout 10000000 $ do
+    duplicate "errors" conflict
+    duplicate "errors" (envelope "typechecking" (failure ++ ",\"errors\":[]") one maps)
+    duplicate "errors" (envelope "typechecking" "[],\"\\u0065rrors\":[]" one maps)
+    duplicate "stage" (envelope "typechecking" "[]" one (maps ++ ",\"stage\":\"parsing\""))
+    duplicate "modules" (envelope "typechecking" "[]" one (maps ++ ",\"modules\":[]"))
+    duplicate "name" (moduleWith "\"name\":\"Example\",\"n\\u0061me\":\"Other\",\"declarations\":[]")
+    duplicate "declarations" (moduleWith "\"name\":\"Example\",\"declarations\":[],\"declarations\":[]")
+    duplicate "id" (moduleWith "\"name\":\"Example\",\"declarations\":[{\"id\":1,\"id\":2}]")
+    refuse ["ExitFailure 23", "duplicate JSON key", "diagnostic"] (fresh (output conflict ++ "\nexit 23"))
+    accepted <- fresh (output valid)
+    unless (typedJSON accepted == BS.pack valid && typecheckDiagnostics accepted == BS.pack "diagnostic\n") $
+      fail "changed whitespace, escapes or diagnostics in valid typecheck output"
+  case checked of
+    Nothing -> fail "duplicate-key tests timed out"
+    Just () -> putStrLn "PASS conflicting Quint keys, escapes, nested objects, nonzero exit and exact bytes"
   refuse ["missing Quint", "diagnostic"] (fresh "exit 0")
   refuse ["Lossy process argument"] $
     withTempDirectory root "truncated" (\work -> runTypecheck work executable 2 "a.qnt\0b.qnt")
