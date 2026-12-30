@@ -1,10 +1,11 @@
-// Test executable only. The sequential ordering probes suppress the actual
-// stop and observe only their own short-lived child. Never reap in the probe.
+// Test executable only. Sequential probes observe their own short-lived
+// child without reaping. Mode 0 suppresses the signal, 1 denies it and
+// 2 forwards it only after confirming ownership.
 #include <errno.h>
 #include <signal.h>
 #include <sys/wait.h>
 
-static int observing, calls, state, deny_stop;
+static int observing, calls, state, stop_mode;
 static pid_t leader;
 
 static int child_state(pid_t pid) {
@@ -17,10 +18,10 @@ static int child_state(pid_t pid) {
     return info.si_pid ? 1 : 0;
 }
 
-void observe_start(int deny) {
+void observe_start(int mode) {
     calls = 0;
     leader = 0;
-    deny_stop = deny;
+    stop_mode = mode;
     observing = 1;
 }
 
@@ -30,7 +31,8 @@ int __wrap_killpg(pid_t group, int sig) {
     ++calls;
     leader = group;
     state = child_state(group);
-    if (deny_stop) {
+    if (stop_mode == 2 && state >= 0) return __real_killpg(group, sig);
+    if (stop_mode == 1 || state < 0) {
         errno = EPERM;
         return -1;
     }
