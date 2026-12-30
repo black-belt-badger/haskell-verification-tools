@@ -1,0 +1,49 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           rollout-summary
+version:        0.1.0.0
+synopsis:       Read-only summaries of public GitHub rollout issues
+build-type:     Simple
+
+executable rollout-summary
+  main-is: Main.hs
+  other-modules:
+      GitHub
+      Report
+      Paths_rollout_summary
+  hs-source-dirs:
+      app
+      src
+  ghc-options: -Wall -Wcompat -threaded
+  build-depends:
+      aeson
+    , base >=4.20 && <5
+    , bytestring
+    , containers
+    , process
+    , text
+  default-language: Haskell2010
+
+test-suite rollout-tests
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      GitHub
+      Report
+      Paths_rollout_summary
+  hs-source-dirs:
+      test
+      src
+  ghc-options: -Wall -Wcompat -threaded
+  build-depends:
+      aeson
+    , base >=4.20 && <5
+    , bytestring
+    , containers
+    , process
+    , text
+  default-language: Haskell2010
