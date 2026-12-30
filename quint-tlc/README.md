@@ -68,8 +68,12 @@ to the caller and rejects arguments that lose characters in conversion.
 contains combined stdout and stderr. Success requires exit zero,
 `stage == "typechecking"`, an empty `errors` array, no error message, one
 or more named modules with declaration arrays, and the `table`, `types`
-and `effects` objects. This checks the envelope only. Consumers still
-own declaration semantics, fairness, finite exploration and replay.
+and `effects` objects. Each JSON object must have unique keys. For example,
+`"errors"` and `"\u0065rrors"` name the same field. A duplicate in either
+order fails with the decoded key, command status and captured diagnostics.
+Separate objects can use the same keys. The runner checks JSON structure
+and the envelope. Consumers still own declaration semantics, fairness,
+finite exploration and replay.
 
 Failures raise an IO exception. Quint errors written only to JSON include
 the first available source location with one-based line and column.
@@ -112,9 +116,12 @@ Both invocations receive identical relative paths. Compare the original
 bytes under `C` and `C.utf8` and require matching type errors on altered
 copies. The Haskell process sees only sha256sum on PATH after cold setup.
 
-JSON validation adds `aeson` (2.2.5.1 in the locked snapshot). The output
-of `stack ls dependencies quint-tlc` grows from 26 to 75 entries, including
-the package itself. The full tools checkout remains at 109 entries.
+The [offline regression](test/Main.hs) replays the conflicting error lists
+from [#27](https://github.com/black-belt-badger/haskell-verification-tools/issues/27)
+with a local stand-in. It also checks nested fields and byte-for-byte
+preservation of valid output. The duplicate check uses the token stream
+from `aeson` (2.2.5.1 in the locked snapshot). The package still has 75
+entries in `stack ls dependencies quint-tlc`, including itself.
 
 ## Compilation and TLC
 

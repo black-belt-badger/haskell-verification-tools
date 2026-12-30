@@ -4,6 +4,9 @@ module Verification.Quint.Typecheck (TypecheckResult(..), runTypecheck) where
 
 import Control.Monad (unless, void, when)
 import Data.Aeson (Object, Value, eitherDecodeStrict', withObject, (.:), (.:!))
+import Data.Aeson.Decoding.ByteString (bsToTokens)
+import Data.Aeson.Decoding.Tokens
+import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (Parser, parseEither, parseMaybe)
 import qualified Data.ByteString.Char8 as BS
 import Data.Maybe (fromMaybe, maybeToList)
@@ -18,6 +21,31 @@ data TypecheckResult = TypecheckResult
   { typedJSON :: BS.ByteString
   , typecheckDiagnostics :: BS.ByteString
   } deriving (Eq, Show)
+
+-- Aeson decodes key escapes in the token stream, but constructing a Value
+-- discards duplicate names. Track keys separately for each object first.
+decodeUnique :: BS.ByteString -> Either String Value
+decodeUnique bytes = do
+  _ <- walk (bsToTokens bytes)
+  eitherDecodeStrict' bytes
+  where
+    walk :: Tokens k String -> Either String k
+    walk (TkLit _ k) = Right k
+    walk (TkNumber _ k) = Right k
+    walk (TkText _ k) = Right k
+    walk (TkErr err) = Left err
+    walk (TkArrayOpen items) = array items
+    walk (TkRecordOpen fields) = object KM.empty fields
+
+    array (TkArrayEnd k) = Right k
+    array (TkArrayErr err) = Left err
+    array (TkItem item) = walk item >>= array
+
+    object _ (TkRecordEnd k) = Right k
+    object _ (TkRecordErr err) = Left err
+    object seen (TkPair key item)
+      | KM.member key seen = Left ("duplicate JSON key " ++ show key)
+      | otherwise = walk item >>= object (KM.insert key () seen)
 
 -- Quint 0.35.1 writes errors to --out even when stderr is empty. Check
 -- the envelope, leaving declarations and inferred types to the consumer.
@@ -75,7 +103,7 @@ runTypecheck work quint seconds source = do
   status <- getSymbolicLinkStatus output
   unless (isRegularFile status) $ reject "expected regular Quint typecheck output"
   bytes <- BS.readFile output
-  case eitherDecodeStrict' bytes >>= parseEither validate of
+  case decodeUnique bytes >>= parseEither validate of
     Left reason -> reject ("invalid Quint output: " ++ reason)
     Right () | code /= ExitSuccess -> reject "command failed despite valid output"
              | otherwise -> pure (TypecheckResult bytes logBytes)
