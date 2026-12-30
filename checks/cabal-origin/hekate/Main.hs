@@ -7,6 +7,7 @@ import Data.List (isInfixOf, sort)
 import qualified Data.Map.Strict as M
 import System.Directory (canonicalizePath)
 import System.FilePath ((</>))
+import System.IO.Error (ioeGetFileName, isDoesNotExistError)
 import Verification.Cabal.Origin
 import Verification.Cabal.Plan
 
@@ -47,10 +48,12 @@ main = do
     forM_ expected $ \name -> do
       observed <- verify plan name
       unless (observed == Checkout (root </> name)) (fail ("wrong checkout for " ++ name))
-  forM_ [("missing.json","checkout directory"), ("wrong.json","canonical path")] $ \(file,reason) -> do
+  let missing err = isDoesNotExistError err && ioeGetFileName err == Just (root </> "missing")
+      wrong err = "canonical path" `isInfixOf` show err
+  forM_ [("missing.json",missing), ("wrong.json",wrong)] $ \(file,expectedError) -> do
     plan <- readPlanAt root file
     result <- try (verify plan "hekate-client") :: IO (Either IOException Origin)
     case result of
-      Left err | reason `isInfixOf` show err -> pure ()
-      _ -> fail ("expected " ++ reason ++ " rejection for " ++ file ++ ", got " ++ show result)
+      Left err | expectedError err -> pure ()
+      _ -> fail ("unexpected verification result for " ++ file ++ ": " ++ show result)
   putStrLn "PASS relative and absolute roots agree despite cwd decoys, missing and wrong checkouts rejected"

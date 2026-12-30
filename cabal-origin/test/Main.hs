@@ -10,8 +10,9 @@ import System.Directory (canonicalizePath, copyFile, createDirectory, createDire
                          createFileLink, withCurrentDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode(ReadWriteMode), hFlush, withBinaryFile)
+import System.IO.Error (ioeGetErrorType, ioeGetFileName, tryIOError)
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.Files (createNamedPipe)
+import System.Posix.Files (createNamedPipe, getFileStatus)
 import System.Timeout (timeout)
 import Verification.Cabal.Origin
 import Verification.Cabal.Plan
@@ -150,18 +151,34 @@ checkoutTests dir = do
       cwd = root </> "other"
       path = cwd </> "plan.json"
       input name = B.pack (swap "/project" name fixture)
-      check name = do
+      verify name wanted = do
         B.writeFile path (input name)
         p <- readPlanAt root path
         (u,_) <- either fail pure (select p "demo" "exe:demo")
-        verifyOrigin u "1" (FromCheckout expected)
+        verifyOrigin u "1" (FromCheckout wanted)
+      check name = verify name expected
   mapM_ createDirectory [expected, cwd, cwd </> "demo"]
   createDirectoryLink expected (root </> "alias")
   withCurrentDirectory cwd $ do
     forM_ ["./demo", expected, "alias"] $ \name -> do
       observed <- check name
       assert "canonical project checkout" (observed == Checkout expected)
-    rejectIO "checkout directory" (check "./missing")
+    -- #27: compare against the OS directly, without assuming English
+    -- strerror text. Exercise each side with a known good counterpart.
+    bounded <- timeout 5000000 $ do
+      forM_ [replicate 300 'p', "missing"] $ \name -> do
+        let bad = root </> name
+        Left cause <- tryIOError (getFileStatus bad)
+        forM_ [verify bad bad, check ("./" ++ name), verify expected bad] $ \action -> do
+          result <- tryIOError action
+          case result of
+            Left err | ioeGetFileName err == Just bad, ioeGetErrorType err == ioeGetErrorType cause,
+                       show cause `isInfixOf` show err -> pure ()
+            _ -> fail ("expected " ++ show cause ++ ", got " ++ show result)
+      rejectIO ("not a checkout directory: " ++ path) (check path)
+      rejectIO ("not a checkout directory: " ++ path) (verify expected path)
+    assert "checkout lookup tests timed out" (bounded == Just ())
+    putStrLn "PASS observed and expected checkout lookup errors, paths and non-directories"
     rejectIO "canonical path" (check "other/demo")
     rejectIO "absolute path" (readPlan path)
     reject "absolute path" (decodePlanAt "." (input "demo"))
