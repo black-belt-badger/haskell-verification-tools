@@ -1,8 +1,10 @@
 {-# LANGUAGE OverloadedStrings #-}
 -- | Read strict Cabal 3.16 plan evidence. No solver or package database IO.
 module Verification.Cabal.Plan
-  ( Plan, cabalVersion, compilerId, compilerAbi, platform, units, readPlan, decodePlan
-  , Unit, UnitId, unitId, packageName, packageVersion, origin, components, storeUnit
+  ( Plan, cabalVersion, compilerId, compilerAbi, platform, units
+  , readPlan, decodePlan, readPlanAt, decodePlanAt
+  , Unit, UnitId, unitId, packageName, packageVersion, origin, components
+  , BuildStyle(..), buildStyle, storeUnit
   , Component, componentName, depends, exeDepends, binFile
   , Origin(..), SHA256, parseSHA256, sha256, select, closure
   ) where
@@ -18,7 +20,7 @@ import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
-import System.FilePath (isAbsolute)
+import System.FilePath ((</>), isAbsolute, normalise)
 import Verification.Archive.Inventory (SHA256, parseSHA256, sha256)
 import Verification.Cabal.JSON (uniqueJSON)
 
@@ -29,18 +31,26 @@ data Plan = Plan
   , platform :: String, units :: M.Map UnitId Unit }
   deriving (Eq, Ord, Show)
 
+-- | Cabal's configured build style is independent of the source kind.
+data BuildStyle = Global | Local | Inplace
+  deriving (Eq, Ord, Show)
+
 data Unit = Unit
   { unitId :: UnitId, packageName :: String, packageVersion :: String
-  , origin :: Origin, components :: [Component], storeUnit :: Bool
+  , origin :: Origin, components :: [Component]
+  , buildStyle :: Maybe BuildStyle -- ^ Pre-existing units have no style.
   } deriving (Eq, Ord, Show)
+
+storeUnit :: Unit -> Bool
+storeUnit u = buildStyle u == Just Global
 
 data Component = Component
   { componentName :: String, depends :: S.Set UnitId, exeDepends :: S.Set UnitId
   , binFile :: Maybe FilePath
   } deriving (Eq, Ord, Show)
 
--- | File paths here have the spelling recorded by Cabal. Verification
--- resolves local paths against the filesystem, never the caller's cwd.
+-- | Paths are absolute. Root-aware readers anchor relative checkouts to
+-- the supplied project root. Filesystem verification resolves symlinks.
 data Origin
   = PreExisting
   | Checkout FilePath
@@ -50,20 +60,36 @@ data Origin
   deriving (Eq, Ord, Show)
 
 readPlan :: FilePath -> IO Plan
-readPlan path = B.readFile path >>= either (fail . ((path ++ ": ") ++)) pure . decodePlan
+readPlan = readWith decodePlan
+
+-- | Supply the absolute Cabal project root first, then the plan file.
+readPlanAt :: FilePath -> FilePath -> IO Plan
+readPlanAt root = readWith (decodePlanAt root)
+
+readWith :: (B.ByteString -> Either String Plan) -> FilePath -> IO Plan
+readWith decode path = B.readFile path >>= either (fail . ((path ++ ": ") ++)) pure . decode
 
 decodePlan :: B.ByteString -> Either String Plan
-decodePlan bytes = uniqueJSON bytes >>= parseEither (withObject "plan" parsePlan)
+decodePlan = decodeWith Nothing
 
-parsePlan :: Object -> Parser Plan
-parsePlan o = do
+-- | Allow relative checkout paths only. Archive and binary paths must
+-- still be absolute. Use verifyOrigin to check the actual directories.
+decodePlanAt :: FilePath -> B.ByteString -> Either String Plan
+decodePlanAt root = decodeWith (Just root)
+
+decodeWith :: Maybe FilePath -> B.ByteString -> Either String Plan
+decodeWith root bytes = uniqueJSON bytes >>= parseEither (withObject "plan" (parsePlan root))
+
+parsePlan :: Maybe FilePath -> Object -> Parser Plan
+parsePlan root o = do
+  mapM_ absolute root
   version <- o .: "cabal-version"
   unless ("3.16." `isPrefixOf` version && dotted version) (fail "unsupported cabal-version")
   compiler <- o .: "compiler-id" >>= identifier
   abi <- o .: "compiler-abi" >>= identifier
   arch <- o .: "arch" >>= identifier
   os <- o .: "os" >>= identifier
-  rows <- o .: "install-plan" >>= mapM (withObject "unit" parseUnit)
+  rows <- o .: "install-plan" >>= mapM (withObject "unit" (parseUnit root))
   let table = M.fromList [(unitId u, u) | u <- rows]
       sources = M.fromListWith S.union
         [((packageName u, packageVersion u), S.singleton (origin u)) |
@@ -104,23 +130,27 @@ forbid o keys = case filter (`KM.member` o) keys of
   key:_ -> fail ("conflicting field " ++ show key)
   [] -> pure ()
 
-parseUnit :: Object -> Parser Unit
-parseUnit o = do
+parseUnit :: Maybe FilePath -> Object -> Parser Unit
+parseUnit root o = do
   ident <- o .: "id" >>= identifier
   name <- o .: "pkg-name" >>= identifier
   version <- o .: "pkg-version"
   unless (dotted version) (fail "invalid pkg-version")
   kind <- o .: "type" :: Parser String
-  (src, cs, global) <- case kind of
+  (src, cs, style) <- case kind of
     "pre-existing" -> do
       forbid o ["pkg-src", "pkg-src-sha256", "pkg-cabal-sha256", "component-name",
                 "components", "exe-depends", "bin-file", "style"]
       ds <- dependencies o "depends"
-      pure (PreExisting, [Component "lib" ds S.empty Nothing], False)
+      pure (PreExisting, [Component "lib" ds S.empty Nothing], Nothing)
     "configured" -> do
-      style <- o .: "style" :: Parser String
-      unless (style `elem` ["global", "local", "inplace"]) (fail ("unsupported style " ++ style))
-      src <- o .: "pkg-src" >>= withObject "pkg-src" (parseSource o)
+      recorded <- o .: "style"
+      configured <- case recorded of
+        "global" -> pure Global
+        "local" -> pure Local
+        "inplace" -> pure Inplace
+        _ -> fail ("unsupported style " ++ recorded)
+      src <- o .: "pkg-src" >>= withObject "pkg-src" (parseSource root o)
       cs <- if KM.member "components" o then do
           forbid o ["component-name", "depends", "exe-depends", "bin-file"]
           parts <- o .: "components" :: Parser Object
@@ -133,9 +163,9 @@ parseUnit o = do
         else do
           target <- o .: "component-name"
           (:[]) <$> parseComponent target o
-      pure (src, cs, style == "global")
+      pure (src, cs, Just configured)
     _ -> fail ("unsupported unit type " ++ kind)
-  pure (Unit ident name version src cs global)
+  pure (Unit ident name version src cs style)
 
 parseComponent :: String -> Object -> Parser Component
 parseComponent name o = do
@@ -162,22 +192,25 @@ absolute p
   | isAbsolute p && not (any isControl p) = pure p
   | otherwise = fail ("expected absolute path " ++ show p)
 
-parseSource :: Object -> Object -> Parser Origin
-parseSource row src = do
+parseSource :: Maybe FilePath -> Object -> Object -> Parser Origin
+parseSource root row src = do
   kind <- src .: "type" :: Parser String
   let digest k = row .: k >>= maybe (fail ("invalid " ++ show k)) pure . parseSHA256
       archive = digest "pkg-src-sha256"
-      path = src .: "path" >>= absolute
       fields obj keys = forbid obj (filter (`notElem` keys) (KM.keys obj))
   unless (kind == "repo-tar") (forbid row ["pkg-cabal-sha256"])
   case kind of
     "local" -> do
       fields src ["type","path"]
       forbid row ["pkg-src-sha256"]
-      Checkout <$> path
+      path <- src .: "path"
+      case root of
+        Just dir | not (isAbsolute path) && not (null path) ->
+          Checkout <$> absolute (normalise (dir </> path))
+        _ -> Checkout <$> absolute path
     "local-tar" -> do
       fields src ["type","path"]
-      LocalTar <$> path <*> archive
+      LocalTar <$> (src .: "path" >>= absolute) <*> archive
     "source-repo" -> do
       fields src ["type","source-repo"]
       git <- src .: "source-repo"

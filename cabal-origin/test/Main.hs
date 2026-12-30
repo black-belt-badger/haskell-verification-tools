@@ -6,7 +6,8 @@ import Control.Monad (forM_, unless, void)
 import qualified Data.ByteString.Char8 as B
 import Data.List (intercalate, isInfixOf, stripPrefix)
 import qualified Data.Set as S
-import System.Directory (copyFile, createFileLink)
+import System.Directory (canonicalizePath, copyFile, createDirectory, createDirectoryLink,
+                         createFileLink, withCurrentDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode(ReadWriteMode), hFlush, withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
@@ -98,6 +99,7 @@ main = do
   bad "" (fixture ++ "{}")
   bad "" (fixture ++ "garbage")
   sourceTests
+  withSystemTempDirectory "checkout" checkoutTests
   withSystemTempDirectory "plan" diskTests
   putStrLn ("PASS graph, source kinds, conflicts, disk substitutions and all " ++
             show (length fixture) ++ " incomplete prefixes")
@@ -115,7 +117,19 @@ sourceTests = do
       plan row = document [baseUnit,tool,row]
       bad reason row = reject reason (decode (plan row))
       conflict row = reject "conflicting origins" (decode (document [baseUnit,tool,repo,swap "\"app\"" "\"other\"" row]))
-  void (valid (plan repo))
+  let withStyle style = do
+        p <- valid (plan (swap "\"style\":\"local\"" ("\"style\":" ++ show style) repo))
+        fst <$> either fail pure (select p "demo" "exe:demo")
+  local <- withStyle "local"
+  inplace <- withStyle "inplace"
+  global <- withStyle "global"
+  original <- valid (plan repo)
+  (base,_) <- either fail pure (select original "base" "lib")
+  let samples = [local,inplace,global,base]
+  assert "Hackage origin independent of style" (origin local == origin inplace && origin inplace == origin global)
+  assert "configured and pre-existing styles"
+    (map buildStyle samples == [Just Local, Just Inplace, Just Global, Nothing])
+  assert "only global units use store receipts" (map storeUnit samples == [False,False,True,False])
   bad "secure Hackage" (swap "secure-repo" "remote-repo" repo)
   bad "secure Hackage" (swap "hackage.haskell.org" "other.invalid" repo)
   bad "pkg-cabal-sha256" (swap "pkg-cabal-sha256" "omitted" repo)
@@ -129,6 +143,34 @@ sourceTests = do
   rejectIO "Git location" (verifyOrigin u "1" (FromGit "file:///other" tag))
   rejectIO "version" (verifyOrigin u "2" (FromGit "file:///repo" tag))
 
+checkoutTests :: FilePath -> IO ()
+checkoutTests dir = do
+  root <- canonicalizePath dir
+  let expected = root </> "demo"
+      cwd = root </> "other"
+      path = cwd </> "plan.json"
+      input name = B.pack (swap "/project" name fixture)
+      check name = do
+        B.writeFile path (input name)
+        p <- readPlanAt root path
+        (u,_) <- either fail pure (select p "demo" "exe:demo")
+        verifyOrigin u "1" (FromCheckout expected)
+  mapM_ createDirectory [expected, cwd, cwd </> "demo"]
+  createDirectoryLink expected (root </> "alias")
+  withCurrentDirectory cwd $ do
+    forM_ ["./demo", expected, "alias"] $ \name -> do
+      observed <- check name
+      assert "canonical project checkout" (observed == Checkout expected)
+    rejectIO "checkout directory" (check "./missing")
+    rejectIO "canonical path" (check "other/demo")
+    rejectIO "absolute path" (readPlan path)
+    reject "absolute path" (decodePlanAt "." (input "demo"))
+    reject "absolute path" (decodePlanAt root (input ""))
+    reject "absolute path" (decodePlanAt root (input "demo\\n"))
+    reject "absolute path" (decodePlanAt root (B.pack (swap "\"depends\":[]"
+      "\"bin-file\":\"bin/app\",\"depends\":[]" fixture)))
+  putStrLn "PASS project-relative and absolute checkouts, symlink, cwd decoy and rejection controls"
+
 diskTests :: FilePath -> IO ()
 diskTests dir = do
   let file = dir </> "archive"
@@ -140,6 +182,7 @@ diskTests dir = do
         "},\"pkg-src-sha256\":\"" ++ show digest ++ "\"") app
       path = dir </> "plan.json"
   rejectIO path (readPlan path)
+  reject "absolute path" (decodePlanAt dir (B.pack (document [baseUnit,tool,swap file "archive" row])))
   B.writeFile path (B.pack (document [baseUnit,tool,row]))
   p <- readPlan path
   (u,c) <- either fail pure (select p "demo" "exe:demo")

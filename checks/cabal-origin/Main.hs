@@ -162,7 +162,7 @@ installed = do
   receipt <- verifyReceipt store p (unitId exe)
   -- Keep the real receipt and store untouched. Change only the plan side.
   let verify plan = verifyReceipt store plan (unitId exe)
-      local = M.adjust (\u -> u { storeUnit = False }) (unitId exe) (units p)
+      local = M.adjust (\u -> u { buildStyle = Just Local }) (unitId exe) (units p)
   reject "receipt compiler" (verify p { compilerAbi = "wrong" })
   reject "receipt platform" (verify p { platform = "other-linux" })
   reject "not a global store unit" (verify p { units = local })
