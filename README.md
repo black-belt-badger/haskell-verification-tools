@@ -9,6 +9,8 @@ multiple projects need the same verification machinery.
 
 [quint-tlc](quint-tlc/README.md) returns [typechecked Quint JSON](quint-tlc/README.md#standalone-typechecking)
 without Java, Node or TLC. It also compiles Quint models and runs TLC checks.
+The [independent Stack consumer](quint-tlc/README.md#independent-stack-consumer)
+tests the public Git pin with two concurrent model checks, cold and warm.
 
 Run `stack --lock-file error-on-write test` from this checkout to build the
 library and exercise process diagnostics, timeouts and descendant cleanup.

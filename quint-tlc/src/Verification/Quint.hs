@@ -130,8 +130,10 @@ withCompiledModel source action = do
     createDirectory dist
     void $ requireSuccess work Nothing 90 "tar" ["-xzf", bundle, "-C", dist]
     inherited <- getEnvironment
-    let environment = ("QUINT_HOME", work) : ("APALACHE_JAR", jar) :
-          filter ((`notElem` ["QUINT_HOME", "APALACHE_JAR"]) . fst) inherited
+    -- Deno and Apalache also create files outside QUINT_HOME by default.
+    -- Keep their runtime cache and SANY directories private to this compile.
+    let environment = ("QUINT_HOME", work) : ("APALACHE_JAR", jar) : ("TMPDIR", work) :
+          filter ((`notElem` ["QUINT_HOME", "APALACHE_JAR", "TMPDIR"]) . fst) inherited
     withEndpoint $ \endpoint -> do
       void $ requireSuccess work (Just environment) 90 quint
         ["compile", model, "--target=tlaplus", "--out=" ++ tla,
@@ -152,7 +154,7 @@ runCheck model check = withTempDirectory (modelWorkspace model) "tlc" $ \work ->
   writeFile cfg $ unlines ["INIT " ++ initialState check, "NEXT " ++ nextStep check,
                            "INVARIANTS " ++ unwords (invariants check)]
   (code, output) <- runLogged work Nothing 90 "java" $
-    ["-XX:+UseParallelGC", "-Xmx512m", "-cp", jarPath model, "tlc2.TLC"] ++
+    ["-XX:+UseParallelGC", "-Xmx512m", "-Djava.io.tmpdir=" ++ work, "-cp", jarPath model, "tlc2.TLC"] ++
     tlcFlags check ++ ["-config", cfg, "-dumpTrace", "json", trace, tlaPath model]
   exists <- doesFileExist trace
   contents <- if exists then Just <$> BS.readFile trace else pure Nothing

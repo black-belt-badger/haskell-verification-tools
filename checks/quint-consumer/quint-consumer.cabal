@@ -1,0 +1,11 @@
+cabal-version: 3.0
+name: quint-consumer
+version: 0.1.0.0
+build-type: Simple
+extra-source-files: Beacon.qnt
+
+executable quint-consumer
+  main-is: Main.hs
+  default-language: Haskell2010
+  ghc-options: -Wall -Wcompat -Werror -threaded
+  build-depends: aeson >= 2, async, base, bytestring, directory, quint-tlc, text
