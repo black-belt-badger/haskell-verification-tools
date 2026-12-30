@@ -14,6 +14,7 @@ import System.Directory (doesPathExist)
 import System.Environment (getEnvironment)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
+import System.IO.Error (ioeGetLocation, ioeSetLocation, isDoesNotExistError, modifyIOError, tryIOError)
 import System.Posix.Files (getSymbolicLinkStatus, isRegularFile)
 import Verification.Quint.Process (runLoggedIn)
 
@@ -51,10 +52,10 @@ decodeUnique bytes = do
 -- the envelope, leaving declarations and inferred types to the consumer.
 validate :: Value -> Parser ()
 validate = withObject "Quint output" $ \obj -> do
-  message <- obj .:! "message" :: Parser (Maybe String)
-  errors <- obj .: "errors" :: Parser [Object]
-  explanations <- traverse explain errors
-  let problems = maybeToList message ++ explanations
+  -- Decode independently so a malformed field cannot hide its neighbours.
+  let summary = either pure maybeToList (parseEither (.:! "message") obj)
+      records = parseEither (.: "errors") obj :: Either String [Value]
+      problems = summary ++ either pure (zipWith describe [0 :: Int ..]) records
   unless (null problems) $ fail (unlines problems)
   stage <- obj .: "stage" :: Parser String
   unless (stage == "typechecking") $ fail ("unexpected Quint stage: " ++ stage)
@@ -63,7 +64,10 @@ validate = withObject "Quint output" $ \obj -> do
   mapM_ checkModule modules
   mapM_ (\key -> void (obj .: key :: Parser Object)) ["table", "types", "effects"]
   where
-    explain err = do
+    describe index record = case parseEither explain record of
+      Left reason -> "errors[" ++ show index ++ "]: " ++ reason
+      Right explanation -> explanation
+    explain = withObject "Quint error" $ \err -> do
       reason <- err .: "explanation"
       pure (fromMaybe "" (parseMaybe location err) ++ reason)
     -- Keep the explanation even for diagnostics without a source span.
@@ -96,13 +100,17 @@ runTypecheck work quint seconds source = do
         filter ((`notElem` ["QUINT_HOME", "TMPDIR", "APALACHE_JAR"]) . fst) inherited
   (code, logBytes) <- runLoggedIn work Nothing (Just environment) seconds quint
     ["typecheck", "--out", output, input]
-  let reject reason = fail $ "quint typecheck " ++ source ++ " (" ++ show code ++ "): "
-                            ++ reason ++ "\n" ++ BS.unpack logBytes
-  exists <- doesPathExist output
-  unless exists $ reject "missing Quint typecheck output"
-  status <- getSymbolicLinkStatus output
+  let context reason = "quint typecheck " ++ source ++ " (" ++ show code ++ "): "
+                       ++ reason ++ "\n" ++ BS.unpack logBytes
+      reject reason = fail (context reason)
+      annotate err = ioeSetLocation err (context (ioeGetLocation err))
+  entry <- tryIOError (getSymbolicLinkStatus output)
+  status <- case entry of
+    Left err | isDoesNotExistError err -> reject "missing Quint typecheck output"
+             | otherwise -> ioError (annotate err)
+    Right found -> pure found
   unless (isRegularFile status) $ reject "expected regular Quint typecheck output"
-  bytes <- BS.readFile output
+  bytes <- modifyIOError annotate (BS.readFile output)
   case decodeUnique bytes >>= parseEither validate of
     Left reason -> reject ("invalid Quint output: " ++ reason)
     Right () | code /= ExitSuccess -> reject "command failed despite valid output"

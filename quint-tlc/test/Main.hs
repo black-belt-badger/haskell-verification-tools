@@ -6,14 +6,14 @@ import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar, threadD
 import Control.Exception (AsyncException(UserInterrupt), IOException, bracket, displayException,
                           fromException, someExceptionContext, throwTo, try)
 import Control.Exception.Context (displayExceptionContext)
-import Control.Monad (forM_, unless, void)
+import Control.Monad (forM, forM_, unless, void)
 import qualified Data.ByteString.Char8 as BS
 import Data.List (isInfixOf, isPrefixOf)
 import Foreign.C.Types (CInt(..))
 import System.Directory (doesFileExist, listDirectory, removeFile)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
-import System.IO.Error (ioeGetErrorString)
+import System.IO.Error (ioeGetErrorString, isPermissionError, tryIOError)
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Timeout (timeout)
@@ -201,7 +201,35 @@ typecheckTests root = do
   case checked of
     Nothing -> fail "duplicate-key tests timed out"
     Just () -> putStrLn "PASS conflicting Quint keys, escapes, nested objects, nonzero exit and exact bytes"
-  refuse ["missing Quint", "diagnostic"] (fresh "exit 0")
+  -- #27: a failed read or one bad record used to hide other evidence.
+  let located = "{\"explanation\":\"original\",\"locs\":[{\"source\":\"Lib.qnt\",\"start\":{\"line\":2,\"col\":4}}]}"
+      mixed records = output ("{\"stage\":\"typechecking\",\"errors\":[" ++ records ++ "],\"message\":\"summary\"}")
+      evidence = ["summary", "Lib.qnt:3:5: original", "explanation"]
+      cases =
+        [ ("absent", ":", ["missing Quint"])
+        , ("unreadable", output good ++ "\nchmod 000 \"$3\"", ["typed.json"])
+        , ("last malformed", mixed (located ++ ",{}"), evidence)
+        , ("first malformed", mixed ("{}," ++ located), evidence)
+        , ("non-object", mixed (located ++ ",null,{\"explanation\":\"second\"}"),
+           ["summary", "Lib.qnt:3:5: original", "second", "errors[1]"])
+        , ("original probe", mixed "{\"explanation\":\"original\"},{}", ["summary", "original", "explanation"])
+        ]
+  observed <- timeout 10000000 $ do
+    refuse ["relative/Example.qnt", "ExitFailure 23", "diagnostic", "command failed despite valid output"]
+      (fresh (output good ++ "\nexit 23"))
+    forM [(code, entry) | code <- [ExitSuccess, ExitFailure 23], entry <- cases] $
+      \(code, (label, body, expected)) -> do
+        let ending = if code == ExitSuccess then "\nexit 0" else "\nexit 23"
+            required = ["relative/Example.qnt", show code, "diagnostic\n"] ++ expected
+        outcome <- tryIOError (fresh (body ++ ending))
+        case outcome of
+          Left err | all (`isInfixOf` displayException err) required
+                   , label /= "unreadable" || isPermissionError err -> pure []
+          _ -> pure [label ++ " " ++ show code ++ " got " ++ show outcome]
+  case concat <$> observed of
+    Nothing -> fail "typecheck diagnostics timed out"
+    Just [] -> putStrLn "PASS Quint diagnostics on success and exit 23, absent, unreadable and mixed records"
+    Just failures -> fail (unlines failures)
   refuse ["Lossy process argument"] $
     withTempDirectory root "truncated" (\work -> runTypecheck work executable 2 "a.qnt\0b.qnt")
   refuse ["ExitFailure 4", "diagnostic"] (fresh (output good ++ "\nexit 4"))
