@@ -75,8 +75,11 @@ Separate objects can use the same keys. The runner checks JSON structure
 and the envelope. Consumers still own declaration semantics, fairness,
 finite exploration and replay.
 
-Failures raise an IO exception. Quint errors written only to JSON include
-the first available source location with one-based line and column.
+Failures raise an IO exception with the source, command status and captured
+output. If reading `typed.json` fails, the exception retains the file path
+and underlying IO error. A malformed error record rejects the result and
+reports its zero-based array index alongside the summary and all readable
+explanations. Source locations use one-based lines and columns.
 The typecheck deadline is 120 seconds,
 separate from the 180-second download and 90-second digest deadlines.
 The runner attempts group and workspace cleanup on return or cancellation.
@@ -103,7 +106,7 @@ exit status before consuming the redirected file.
 From a clean tools checkout, run the fast tests and the independent replay.
 
 ```sh
-stack --system-ghc --no-install-ghc --lock-file error-on-write test quint-tlc
+timeout -k 5s 240s stack --system-ghc --no-install-ghc --lock-file error-on-write test quint-tlc
 ./checks/quint-typecheck/replay.sh
 ```
 
@@ -118,8 +121,11 @@ copies. The Haskell process sees only sha256sum on PATH after cold setup.
 
 The [offline regression](test/Main.hs) replays the conflicting error lists
 from [#27](https://github.com/black-belt-badger/haskell-verification-tools/issues/27)
-with a local stand-in. It also checks nested fields and byte-for-byte
-preservation of valid output. The duplicate check uses the token stream
+with a local stand-in. Run as an unprivileged user so mode-000 files deny
+access. A ten-second deadline bounds the diagnostic checks for readable,
+missing and unreadable outputs and mixed error records on exit 0 and 23.
+The tests also check nested fields and byte-for-byte preservation of
+valid output. The duplicate check uses the token stream
 from `aeson` (2.2.5.1 in the locked snapshot). The package still has 75
 entries in `stack ls dependencies quint-tlc`, including itself.
 
