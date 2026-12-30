@@ -32,6 +32,9 @@ Quint 0.35.1 with `typecheck --out`. It passes relative source paths from
 the caller's working directory, including models with relative imports.
 The verified executable, log, Quint home and fresh output live in a private
 temporary workspace. No Java, Apalache, TLC or Node installation is needed.
+The example selects UTF-8 for filenames and subprocess arguments before
+reading command-line options. The library leaves process-wide settings
+to the caller and rejects arguments that lose characters in conversion.
 
 `typedJSON` contains the original strict bytes. `typecheckDiagnostics`
 contains combined stdout and stderr. Success requires exit zero,
@@ -40,8 +43,9 @@ or more named modules with declaration arrays, and the `table`, `types`
 and `effects` objects. This checks the envelope only. Consumers still
 own declaration semantics, fairness, finite exploration and replay.
 
-Failures raise an IO exception. Quint errors written only to JSON are
-included in the diagnostic. The typecheck deadline is 120 seconds,
+Failures raise an IO exception. Quint errors written only to JSON include
+the first available source location with one-based line and column.
+The typecheck deadline is 120 seconds,
 separate from the 180-second download and 90-second digest deadlines.
 The process group and workspace are cleaned up on return or cancellation.
 
@@ -106,7 +110,7 @@ setup failure raises an IO exception with the failing command and log.
 Set `QUINT_TOOLS_DIR` to reuse an existing tool cache (the default is
 `$XDG_CACHE_HOME/quint-tlc`, normally `~/.cache/quint-tlc`).
 Cold runs download Quint from GitHub releases. Only compilation also
-downloads Apalache. Concurrent cold
+downloads Apalache. Cached assets must be regular files. Concurrent cold
 runs may download the same asset twice. Each verifies before atomic
 publication. Warm runs verify their private copy before executing or
 extracting it. On a digest mismatch inspect and remove the bad cache entry

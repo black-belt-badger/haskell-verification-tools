@@ -31,7 +31,7 @@ cache="$work/cache\quint"
 ln -s "$(command -v sha256sum)" bin/sha256sum
 ln -s "$(command -v curl)" bin/curl
 check() {
-  timeout 420 env -i LC_ALL="$locale" PATH="$work/bin" TMPDIR="$work/tmp" \
+  timeout "${2:-420}" env -i LC_ALL="$locale" PATH="$work/bin" TMPDIR=./tmp \
     QUINT_TOOLS_DIR="$cache" "$tool" "$1"
 }
 clean() {
@@ -40,7 +40,7 @@ clean() {
 }
 refuse() {
   local status=0
-  check "$1" > "$work/out" 2> "$work/err" || status=$?
+  check "$1" "${3:-420}" > "$work/out" 2> "$work/err" || status=$?
   if [[ $status != 1 || -s "$work/out" ]] || ! grep -Fq -- "$2" "$work/err"; then
     echo "Expected '$2' for $1 (got exit $status)" >&2
     cat "$work/err" >&2
@@ -60,7 +60,15 @@ rm bin/curl
 time check 'models with spaces/Example.qnt' > warm.json
 cmp cold.json warm.json
 clean
+# A lossy argv conversion under the C locale used to check d.qnt instead.
+echo 'module Intended { val ok = true }' > Łódź.qnt
+echo 'module Wrong { val ok = true }' > d.qnt
+check Łódź.qnt > unicode.json
+jq -e '.modules[0].name == "Intended"' unicode.json
+clean
 refuse Bad.qnt "Couldn't unify int and bool"
+echo 'module Imports { import Bad.* from "./Bad" }' > Imports.qnt
+refuse Imports.qnt 'Bad.qnt:1:24: [QNT000]'
 echo 'module Broken { val =' > Broken.qnt
 refuse Broken.qnt 'no viable alternative'
 refuse Missing.qnt "does not exist"
@@ -73,6 +81,9 @@ chmod +x verified
 test "$(env -i PATH="$work/bin" ./verified --version)" = 0.35.1
 printf 'damaged' > "$cache/quint-linux-amd64"
 refuse 'models with spaces/Example.qnt' 'Incorrect SHA-256 for quint-linux-amd64'
+rm "$cache/quint-linux-amd64"
+mkfifo "$cache/quint-linux-amd64"
+refuse Bad.qnt 'Expected regular cached asset' 10
 mv verified "$cache/quint-linux-amd64"
 echo 'PASS Quint 0.35.1 cold and offline warm imports, type error, missing input and damaged cache'
 

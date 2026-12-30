@@ -16,8 +16,8 @@ import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode)
 import System.FilePath
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
-import System.IO.Error (isAlreadyInUseError, tryIOError)
-import System.Posix.Files (setFileMode)
+import System.IO.Error (isAlreadyInUseError, isDoesNotExistError, tryIOError)
+import System.Posix.Files (getFileStatus, isRegularFile, setFileMode)
 import Text.Read (readMaybe)
 
 data Model = Model
@@ -55,10 +55,15 @@ asset work cache name url expected = do
         digest <- requireSuccess work Nothing 90 "sha256sum" ["--zero", "--", path]
         unless (take 1 (words (BS.unpack digest)) == [expected]) . ioError . userError $
           "Incorrect SHA-256 for " ++ name ++ " (cache: " ++ cached ++ ")"
-  present <- doesFileExist cached
-  if present
-    then copyFile cached target >> verify target
-    else withTempDirectory cache ".download" $ \stage -> do
+  -- Opening a named pipe for copying would block before any timed process.
+  entry <- tryIOError (getFileStatus cached)
+  case entry of
+    Right status -> do
+      unless (isRegularFile status) $ fail ("Expected regular cached asset: " ++ cached)
+      copyFile cached target
+      verify target
+    Left err | not (isDoesNotExistError err) -> ioError err
+    Left _ -> withTempDirectory cache ".download" $ \stage -> do
       let fresh = stage </> name
       void $ requireSuccess work Nothing 180 "curl"
         ["-fsSL", "--retry", "2", "--max-time", "120", "-o", fresh, url]

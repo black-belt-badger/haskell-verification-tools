@@ -62,6 +62,8 @@ typecheckTests root = do
   unless (typedJSON result == BS.pack good && typecheckDiagnostics result == BS.pack "diagnostic\n") $
     fail "lost original JSON or diagnostics"
   refuse ["missing Quint", "diagnostic"] (fresh "exit 0")
+  refuse ["Lossy process argument"] $
+    withTempDirectory root "truncated" (\work -> runTypecheck work executable 2 "a.qnt\0b.qnt")
   refuse ["ExitFailure 4", "diagnostic"] (fresh (output good ++ "\nexit 4"))
   refuse ["expected regular"] (fresh "ln -s \"$0\" \"$3\"")
   withTempDirectory root "stale" $ \work -> do
