@@ -109,8 +109,15 @@ the package itself. The full tools checkout remains at 109 entries.
 `withCompiledModel modelPath callback` checks the Java major version, verifies
 Quint 0.35.1 and Apalache 0.62.4 with their pinned SHA-256 digests, and compiles
 the source in an isolated session. Name the source file after its Quint
-module. The callback may inspect the workspace and endpoint for diagnostics;
-return from it after all checks finish. Workspace files are removed on exit.
+module. The runner checks the extracted jar before compilation and checks
+both the jar and the generated TLA module before invoking the callback.
+Each must be a readable, nonempty regular file at its expected workspace
+path, with no symbolic links. An invalid artifact raises an IO exception
+with the command, path and captured output. These checks do not validate
+the contents of either file.
+
+The callback may inspect the workspace and endpoint for diagnostics.
+Return from it after all checks finish. Workspace files are removed on exit.
 
 `runCheck model (Check initial step invariants flags)` runs TLC with a fresh
 configuration, state directory and JSON trace destination. Use TLC options
@@ -133,6 +140,10 @@ stack --system-ghc --no-install-ghc --lock-file error-on-write test quint-tlc
 ```
 
 The first command covers process failures, timeouts and descendant cleanup.
+It also runs the offline `artifact-tests` suite. Local stand-ins exercise
+the missing module from [#27](https://github.com/black-belt-badger/haskell-verification-tools/issues/27)
+and other incomplete outputs with a five-second deadline per case.
+Only the complete pair may reach the callback, exactly once.
 The [replay](../checks/quint-consumer/replay.sh) copies only the
 [threaded executable](../checks/quint-consumer/quint-consumer.cabal),
 [checks](../checks/quint-consumer/Main.hs) and [Beacon model](../checks/quint-consumer/Beacon.qnt)

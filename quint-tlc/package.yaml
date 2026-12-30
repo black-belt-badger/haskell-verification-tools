@@ -16,6 +16,11 @@ library:
   exposed-modules: Verification.Quint
   dependencies: [network]
 tests:
+  artifact-tests:
+    main: Main.hs
+    source-dirs: test/artifacts
+    ghc-options: -threaded
+    dependencies: [quint-tlc]
   process-tests:
     main: Main.hs
     source-dirs: [test, src]
