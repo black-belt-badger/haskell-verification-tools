@@ -31,6 +31,9 @@ cabal update
 The first command runs local tests including every truncated prefix of a
 sample plan, cancellation before EOF, duplicate JSON keys, ambiguous
 components, conflicting revisions, invalid graphs and file substitutions.
+The checkout regression has a five-second deadline. It compares missing
+paths and a 300-character component against a direct filesystem lookup
+on both sides of the comparison.
 The replay builds both library sdists with Cabal and a separate, locked
 Stack consumer. It prints a temporary directory containing the original
 plans, store receipts and logs. Keep that directory for diagnosis or
@@ -96,6 +99,12 @@ containing the project file. Only local checkout paths can be relative.
 `readPlan` and `decodePlan` still require absolute paths. The decoder
 anchors paths without filesystem IO. Check each selected directory with
 `verifyOrigin` and an independently expected path.
+
+If either lookup fails, `verifyOrigin` propagates the original IO error
+with the failing path. For example, use `isDoesNotExistError` and
+`ioeGetFileName` to identify a missing checkout. An ordinary file fails
+the directory check. Two existing directories must resolve to the same
+canonical path, so a symbolic link to the expected directory is valid.
 
 ```haskell
 checkCheckout :: FilePath -> FilePath -> FilePath -> IO Origin
@@ -171,4 +180,4 @@ It reuses the SHA-256 implementation from `archive-inventory`.
 [cabal-origin-fixtures-sh]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/fixtures.sh
 [cabal-origin-main-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/Main.hs
 [cabal-origin-probe]: https://github.com/black-belt-badger/haskell-verification-tools/tree/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/probe
-[hekate-main-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/hekate/Main.hs
+[hekate-main-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/39f4ef00e091f7afc75f0373ae036c316d2ab9da/checks/cabal-origin/hekate/Main.hs

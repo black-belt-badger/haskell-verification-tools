@@ -11,9 +11,9 @@ import qualified Data.ByteString.Char8 as C
 import Data.List (isPrefixOf, isSuffixOf, stripPrefix)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
-import System.Directory (canonicalizePath, doesDirectoryExist, executable, getPermissions)
+import System.Directory (canonicalizePath, executable, getPermissions)
 import System.FilePath ((</>), addTrailingPathSeparator, takeFileName)
-import System.Posix.Files (getFileStatus, isRegularFile)
+import System.Posix.Files (getFileStatus, isDirectory, isRegularFile)
 import Verification.Cabal.Plan
 
 -- | Supply independent expectations. Git pins identify a repository and
@@ -55,7 +55,10 @@ verifyOrigin u version wanted = do
   check "version" (packageVersion u == version)
   case (origin u, wanted) of
     (Checkout p, FromCheckout q) -> do
-      mapM_ (\dir -> doesDirectoryExist dir >>= check "checkout directory") [p,q]
+      let directory path = do
+            status <- getFileStatus path
+            require (unitId u ++ ": not a checkout directory: " ++ path) (isDirectory status)
+      mapM_ directory [p,q]
       Checkout <$> samePath p q
     (LocalTar p digest, FromArchive q expected) -> do
       check "source digest" (digest == expected)
