@@ -6,8 +6,8 @@ module Verification.Quint
 
 import Verification.Quint.Process (requireSuccess, runLogged)
 import Verification.Quint.Typecheck (TypecheckResult(..), runTypecheck)
-import Control.Exception (bracket)
-import Control.Monad (unless, void)
+import Control.Exception (bracket, displayException)
+import Control.Monad (forM_, unless, void, when)
 import qualified Data.ByteString.Char8 as BS
 import Data.Maybe (listToMaybe, mapMaybe)
 import Network.Socket
@@ -15,9 +15,10 @@ import System.Directory
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode)
 import System.FilePath
+import System.IO (IOMode(ReadMode), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
 import System.IO.Error (isAlreadyInUseError, isDoesNotExistError, tryIOError)
-import System.Posix.Files (getFileStatus, isRegularFile, setFileMode)
+import System.Posix.Files (getFileStatus, getSymbolicLinkStatus, isRegularFile, setFileMode)
 import Text.Read (readMaybe)
 
 data Model = Model
@@ -111,7 +112,29 @@ typecheckModel source = withWorkspace $ \cache work -> do
   quint <- quintExecutable work cache
   runTypecheck work quint 120 source
 
--- The callback owns the lifetime of the compiled TLA module and its tools.
+-- A zero exit alone does not guarantee that the next stage has usable inputs.
+requireArtifacts :: FilePath -> Maybe [(String, String)] -> FilePath -> [String] -> [FilePath] -> IO ()
+requireArtifacts work environment command args paths = do
+  output <- requireSuccess work environment 90 command args
+  forM_ paths $ \path -> do
+    result <- tryIOError $ do
+      -- Reject pipes and links before trying to read even one byte.
+      status <- getSymbolicLinkStatus path
+      unless (isRegularFile status) $ fail "expected a regular file"
+      resolved <- canonicalizePath path
+      root <- canonicalizePath work
+      unless (resolved == root </> makeRelative work path) $
+        fail "expected the workspace path without redirected directories"
+      first <- withBinaryFile path ReadMode $ \handle -> BS.hGet handle 1
+      when (BS.null first) $ fail "empty file"
+    case result of
+      Right () -> pure ()
+      Left err -> do
+        let reason = if isDoesNotExistError err then "missing file" else displayException err
+        fail $ unwords (command : args) ++ " exited successfully but " ++ path ++
+          " is invalid: " ++ reason ++ "\n" ++ BS.unpack output
+
+-- | The callback owns the lifetime of the compiled TLA module and its tools.
 withCompiledModel :: FilePath -> (Model -> IO a) -> IO a
 withCompiledModel source action = do
   model <- canonicalizePath source
@@ -128,16 +151,17 @@ withCompiledModel source action = do
         jar = dist </> "apalache/lib/apalache.jar"
         tla = work </> takeBaseName model <.> "tla"
     createDirectory dist
-    void $ requireSuccess work Nothing 90 "tar" ["-xzf", bundle, "-C", dist]
+    requireArtifacts work Nothing "tar" ["-xzf", bundle, "-C", dist] [jar]
     inherited <- getEnvironment
     -- Deno and Apalache also create files outside QUINT_HOME by default.
     -- Keep their runtime cache and SANY directories private to this compile.
     let environment = ("QUINT_HOME", work) : ("APALACHE_JAR", jar) : ("TMPDIR", work) :
           filter ((`notElem` ["QUINT_HOME", "APALACHE_JAR", "TMPDIR"]) . fst) inherited
     withEndpoint $ \endpoint -> do
-      void $ requireSuccess work (Just environment) 90 quint
+      requireArtifacts work (Just environment) quint
         ["compile", model, "--target=tlaplus", "--out=" ++ tla,
          "--apalache-version=0.62.4", "--server-endpoint=" ++ endpoint]
+        [tla, jar]
       action (Model work endpoint tla jar)
 
 readCoverage :: BS.ByteString -> Maybe Coverage
