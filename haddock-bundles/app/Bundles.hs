@@ -11,6 +11,7 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, listDirec
 import System.FilePath
   ( addTrailingPathSeparator, isAbsolute, splitDirectories, takeDirectory, takeFileName, (</>) )
 import System.IO.Temp (withTempDirectory)
+import System.Posix.Files (getSymbolicLinkStatus, isDirectory, isRegularFile)
 
 treeFiles :: FilePath -> IO [FilePath]
 treeFiles root = walk ""
@@ -19,8 +20,12 @@ treeFiles root = walk ""
       entries <- sort <$> listDirectory (root </> relative)
       concat <$> traverse (visit . (relative </>)) entries
     visit path = do
-      directory <- doesDirectoryExist (root </> path)
-      if directory then walk path else pure [path]
+      -- A caller-supplied tree hasn't passed through unpackBundle. Inspect
+      -- entries before descending, including links to directories and loops.
+      status <- getSymbolicLinkStatus (root </> path)
+      if isDirectory status then walk path else do
+        unless (isRegularFile status) (fail ("Expected regular file or directory: " ++ path))
+        pure [path]
 
 unpackBundle :: FilePath -> FilePath -> String -> IO FilePath
 unpackBundle archive dest top = do

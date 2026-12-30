@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module DocLinks (Links(..), parsePage, reference, localTarget, percentDecode, unescapeHtml) where
+module DocLinks (Links(..), parsePage, reference, localTarget, percentDecode, localReference, unescapeHtml) where
 
 import Control.Monad (unless)
 import qualified Data.ByteString.Char8 as BS
@@ -16,6 +16,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import qualified Data.Text.IO as Text
 import System.Directory (canonicalizePath)
 import System.FilePath (isAbsolute, makeRelative, splitDirectories, takeDirectory, takeExtension, (</>))
+import System.IO.Error (catchIOError, ioeGetErrorString)
 import System.Process (readProcess)
 import Text.HTML.TagSoup (Tag(..), canonicalizeTags, parseTags)
 import Text.HTML.TagSoup.Entity (lookupEntity)
@@ -41,9 +42,16 @@ parsePage path = case map toLower (takeExtension path) of
   ".svg" -> do
     bytes <- LBS.readFile path
     either (fail . ((path ++ ": malformed SVG: ") ++) . show) pure (svgLinks bytes)
-  ".md" -> htmlLinks True <$> readProcess "cmark-gfm"
-    (["--unsafe"] ++ concatMap (\extension -> ["-e", extension])
-      ["table", "autolink", "strikethrough", "tagfilter", "tasklist"] ++ [path]) ""
+  ".md" -> do
+    -- Feed UTF-8 through stdin. Passing a non-ASCII path in argv can lose
+    -- characters under LC_ALL=C and even open a different file.
+    input <- BS.readFile path
+    source <- either (const (fail (path ++ ": invalid UTF-8 Markdown"))) pure (UTF8.decodeUtf8' input)
+    let args = ["--unsafe"] ++ concatMap (\extension -> ["-e", extension])
+          ["table", "autolink", "strikethrough", "tagfilter", "tasklist"]
+    rendered <- catchIOError (readProcess "cmark-gfm" args (T.unpack source)) $ \err ->
+      fail (path ++ ": cmark-gfm: " ++ ioeGetErrorString err)
+    pure (htmlLinks True rendered)
   _ -> htmlLinks False . T.unpack <$> Text.readFile path
 
 htmlLinks :: Bool -> String -> Links
@@ -54,7 +62,8 @@ htmlLinks markdown = go 0 False Nothing mempty . canonicalizeTags . parseTags
     go svg style heading found (tag : rest) = case tag of
       TagOpen name attrs ->
         let depth = svg + if name == "svg" then 1 else 0
-            values = Map.fromList attrs
+            -- HTML keeps the first occurrence of a repeated attribute.
+            values = Map.fromList (reverse attrs)
             at key = Map.findWithDefault "" key values
             targets = [at "href", at "src"] ++
               [at "xlink:href" | depth > 0, Map.notMember "href" values] ++
@@ -248,10 +257,12 @@ srcset s = case span (not . htmlSpace) (dropWhile (\x -> x == ',' || htmlSpace x
 
 -- Keep URI syntax separate from file-system resolution. Some checked links
 -- use literal UTF-8 filenames and spaces, as well as percent escapes.
+cleanUrl :: String -> String
+cleanUrl = filter (`notElem` ("\r\n\t" :: String)) . dropWhileEnd (<= ' ') . dropWhile (<= ' ')
+
 reference :: String -> (String, String, Bool)
 reference url =
-  let cleaned = filter (`notElem` ("\r\n\t" :: String)) (dropWhile (<= ' ') url)
-      (queryPath, fragment) = break (== '#') cleaned
+  let (queryPath, fragment) = break (== '#') (cleanUrl url)
       path = takeWhile (/= '?') queryPath
       (scheme, after) = break (== ':') path
       hasScheme = case scheme of
@@ -271,11 +282,35 @@ localTarget root page original path = do
     fail (makeRelative root page ++ " links outside the bundle: " ++ original)
   pure target
 
+-- Split before decoding so escaped '#' and '?' remain filename characters.
+-- Do not map malformed UTF-8 onto a different, existing filename.
+localReference :: String -> Either String (Maybe (FilePath, String))
+localReference url
+  | "file:" `isPrefixOf` map toLower cleaned = Left "file URI"
+  -- An empty authority (///path, //?query or //#fragment) must not
+  -- exempt an absolute path from the standalone root boundary.
+  | Just rest <- stripPrefix "//" cleaned
+  , null (takeWhile (`notElem` ("/?#" :: String)) rest) = Left "absolute local path"
+  | external = Right Nothing
+  | otherwise = do
+      file <- decode path
+      name <- decode fragment
+      pure (Just (file, name))
+  where
+    cleaned = cleanUrl url
+    (path, fragment, external) = reference url
+    decode part = case UTF8.decodeUtf8' (percentBytes part) of
+      Left _ -> Left "invalid UTF-8 escape"
+      Right text | T.any (== '\0') text -> Left "NUL in link"
+                 | otherwise -> Right (T.unpack text)
+
 percentDecode :: String -> String
 percentDecode input
   | '%' `notElem` input = input
-  | otherwise = T.unpack . UTF8.decodeUtf8With lenientDecode . BS.pack . bytes
-              . BS.unpack . UTF8.encodeUtf8 . T.pack $ input
+  | otherwise = T.unpack (UTF8.decodeUtf8With lenientDecode (percentBytes input))
+
+percentBytes :: String -> BS.ByteString
+percentBytes = BS.pack . bytes . BS.unpack . UTF8.encodeUtf8 . T.pack
   where
     bytes ('%':a:b:xs) | isHexDigit a && isHexDigit b = chr (16 * digitToInt a + digitToInt b) : bytes xs
     bytes (x:xs) = x : bytes xs

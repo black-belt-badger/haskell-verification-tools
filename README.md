@@ -32,5 +32,7 @@ the Git index and release archives with a consumer-owned baseline and its
 target-branch version. Run `stack --lock-file error-on-write test python-guard`
 to exercise the scanner and the Git and archive regression tests.
 
-[haddock-bundles](haddock-bundles/README.md) packages Haddock output and
-checks the links in paired documentation archives offline.
+[haddock-bundles](haddock-bundles/README.md) packages Haddock output,
+checks paired documentation archives and verifies [standalone Markdown
+links](haddock-bundles/README.md#check-one-extracted-source-distribution)
+offline.

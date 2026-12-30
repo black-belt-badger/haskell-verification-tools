@@ -4,7 +4,7 @@ module Main (main) where
 
 import Bundles (treeFiles, unpackBundle, writeBundle)
 import Control.Exception (IOException, catch, try)
-import Control.Monad (forM_, unless, when)
+import Control.Monad (foldM, forM_, unless, when)
 import Data.Aeson (FromJSON(..), eitherDecodeFileStrict', withObject, (.:), (.:?))
 import qualified Data.ByteString as BS
 import Data.Char (isDigit, toLower)
@@ -17,14 +17,16 @@ import qualified Data.Text.Encoding as UTF8
 import Data.Text.Encoding.Error (lenientDecode)
 import qualified Data.Text.IO as Text
 import LinkFixtures (linkFixtures)
-import DocLinks (Links(..), localTarget, parsePage, percentDecode, reference, unescapeHtml)
+import DocLinks (Links(..), localReference, localTarget, parsePage, percentDecode, reference, unescapeHtml)
 import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import System.Directory
-  ( canonicalizePath, copyFile, createDirectoryIfMissing, doesFileExist, getFileSize, removeFile )
+  ( canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getFileSize, removeFile )
 import System.Environment (getArgs)
 import System.Exit (die)
-import System.FilePath ((</>), makeRelative, takeDirectory, takeExtension, takeFileName)
-import System.IO (utf8)
+import System.FilePath
+  ( (</>), hasTrailingPathSeparator, isAbsolute, makeRelative, splitDirectories
+  , takeDirectory, takeExtension, takeFileName )
+import System.IO (hSetEncoding, stderr, stdout, utf8)
 import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
 
@@ -232,9 +234,8 @@ svgFragment fragment
     cut s@(x:xs) | "&t=" `isPrefixOf` s = ""
                  | otherwise = x : cut xs
 
-checkBundles :: [FilePath] -> [Bundle] -> IO ()
-checkBundles assets bundles = do
-  forM_ bundles checkMachinePaths
+newPageReader :: IO (FilePath -> IO Links)
+newPageReader = do
   cache <- newIORef Map.empty
   let document path = do
         known <- readIORef cache
@@ -244,16 +245,74 @@ checkBundles assets bundles = do
             result <- parsePage path
             modifyIORef' cache (Map.insert path result)
             pure result
-      checkLink bundle page url = do
+  pure document
+
+checkAnchor :: (FilePath -> IO Links) -> String -> String -> FilePath -> String -> IO ()
+checkAnchor document label url file fragment = do
+  let anchor = if map toLower (takeExtension file) == ".svg" then svgFragment fragment else Just fragment
+  when (not (null fragment)) $ forM_ anchor $ \name -> do
+    require (pageSuffix file) (label ++ ": unsupported fragment target " ++ url)
+    found <- document file
+    require (Set.member name (ids found)) (label ++ ": missing anchor " ++ url)
+
+-- treeFiles rejects symlinks before any page is read. Walk decoded components
+-- inside this stable tree, never leaving it even for a path that comes back.
+markdownTarget :: FilePath -> FilePath -> String -> IO (Maybe (FilePath, String))
+markdownTarget root label url = do
+  local <- either (fail . problem) pure (localReference url)
+  traverse resolve local
+  where
+    page = root </> label
+    problem message = label ++ ": " ++ message ++ " " ++ url
+    step parent part = do
+      directory <- doesDirectoryExist parent
+      require directory (problem "broken local link")
+      case part of
+        "." -> pure parent
+        ".." -> do
+          require (parent /= root) (problem "link outside root")
+          pure (takeDirectory parent)
+        _ -> pure (parent </> part)
+    resolve (path, fragment) = do
+      require (not (isAbsolute path)) (problem "absolute local path")
+      target <- if null path then pure page
+                else foldM step (takeDirectory page) (splitDirectories path)
+      directory <- doesDirectoryExist target
+      if directory
+        then require (null fragment) (problem "directory fragment")
+        else do
+          file <- doesFileExist target
+          require (file && not (hasTrailingPathSeparator path)) (problem "broken local link")
+      pure (target, fragment)
+
+checkMarkdown :: FilePath -> IO ()
+checkMarkdown directory = do
+  exists <- doesDirectoryExist directory
+  require exists ("Expected an extracted directory: " ++ directory)
+  root <- canonicalizePath directory
+  files <- treeFiles root
+  let pages = filter ((== ".md") . map toLower . takeExtension) files
+  require (not (null pages)) ("No Markdown files in " ++ directory)
+  document <- newPageReader
+  forM_ pages $ \label -> do
+    found <- document (root </> label)
+    forM_ (Set.toAscList (urls found)) $ \url -> do
+      local <- markdownTarget root label url
+      forM_ local (uncurry (checkAnchor document label url))
+  let count = length pages
+  putStrLn (directory ++ ": checked " ++ show count ++ if count == 1 then " Markdown file" else " Markdown files")
+
+checkBundles :: [FilePath] -> [Bundle] -> IO ()
+checkBundles assets bundles = do
+  forM_ bundles checkMachinePaths
+  document <- newPageReader
+  let checkLink bundle page url = do
         target <- resolveLink bundles bundle False page url
         forM_ target $ \(_, file, fragment) -> do
           let label = makeRelative (bundleRoot bundle) page
           exists <- doesFileExist file
           require exists (label ++ ": broken required link " ++ url)
-          let anchor = if map toLower (takeExtension file) == ".svg" then svgFragment fragment else Just fragment
-          when (not (null fragment) && pageSuffix file) $ forM_ anchor $ \name -> do
-            found <- document file
-            require (Set.member name (ids found)) (label ++ ": missing anchor " ++ url)
+          when (pageSuffix file) (checkAnchor document label url file fragment)
   forM_ bundles $ \bundle -> do
     let name = bundleName bundle
         root = bundleRoot bundle
@@ -386,6 +445,7 @@ packOptions (PackOptions private _) ("--base-version":version:rest) =
 packOptions _ _ = fail "Expected --private-source FILE or --base-version VERSION"
 
 run :: [String] -> IO ()
+run ["check-markdown", directory] = checkMarkdown directory
 run ("--policy":file:command:args) = do
   policy <- either fail pure =<< eitherDecodeFileStrict' file
   case (command, args) of
@@ -397,12 +457,14 @@ run ("--policy":file:command:args) = do
 run _ = usage
 
 usage :: IO a
-usage = die ("Usage: haddock-bundles --policy FILE pack SOURCE GENERATED OUTPUT [--private-source FILE] [--base-version VERSION]\n" ++
+usage = die ("Usage: haddock-bundles check-markdown ROOT\n" ++
+             "       haddock-bundles --policy FILE pack SOURCE GENERATED OUTPUT [--private-source FILE] [--base-version VERSION]\n" ++
              "       haddock-bundles --policy FILE check ARCHIVE... [--regression]")
 
 main :: IO ()
 main = do
   setFileSystemEncoding utf8
   setLocaleEncoding utf8
+  mapM_ (`hSetEncoding` utf8) [stdout, stderr]
   args <- getArgs
   run args `catch` \err -> die ("Documentation check failed: " ++ ioeGetErrorString (err :: IOException))
