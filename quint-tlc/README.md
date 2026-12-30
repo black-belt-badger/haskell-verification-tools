@@ -40,6 +40,14 @@ if the log is unlinked. Cancellation propagates with its original identity.
 At the runner boundary, GHC exception context carries the command,
 diagnostics and any secondary failures.
 
+The runner checks removal of each private workspace, download staging
+directory and TLC check directory. It can remove read-only extracted
+directories. It leaves the shared cache and other sessions alone. If
+removal fails after success, the call raises an IO exception naming the
+path. If the operation already failed or was cancelled, that exception
+stays primary. Inspect its GHC exception context for the cleanup error
+and path. A later workspace cleanup may remove a failed check's residue.
+
 Add the following to the verification project's stack.yaml, substituting
 the full tested commit from this public repository. The verification executable depends on `quint-tlc`.
 
@@ -142,7 +150,7 @@ with the command, path and captured output. These checks do not validate
 the contents of either file.
 
 The callback may inspect the workspace and endpoint for diagnostics.
-Return from it after all checks finish. Workspace files are removed on exit.
+Return from it after all checks finish. The runner then cleans up the workspace.
 
 `runCheck model (Check initial step invariants flags)` runs TLC with a fresh
 configuration, state directory and JSON trace destination. Use TLC options
@@ -179,6 +187,10 @@ Only the complete pair may reach the callback, exactly once.
 The same suite runs TLC stand-ins for missing, readable, nonregular and
 unreadable traces. Run as an unprivileged Linux user so a mode-000 file
 denies access. The outer timeout bounds the entire build and test run.
+The cleanup tests have a separate 15-second deadline. They cover a
+read-only archive member, success, callback failure and cancellation
+with and without parent write permission, a live peer, failed staging
+cleanup and failed TLC directory removal.
 
 The [replay](../checks/quint-consumer/replay.sh) copies only the
 [threaded executable](../checks/quint-consumer/quint-consumer.cabal),

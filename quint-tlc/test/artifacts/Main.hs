@@ -1,15 +1,19 @@
 module Main (main) where
 
-import Control.Exception (displayException)
-import Control.Monad (forM, forM_, unless)
+import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, readMVar, takeMVar, tryPutMVar)
+import Control.Exception (AsyncException(UserInterrupt), IOException, bracket, displayException, finally,
+                          fromException, someExceptionContext, throwTo, try)
+import Control.Exception.Context (displayExceptionContext)
+import Control.Monad (forM, forM_, unless, when)
 import qualified Data.ByteString.Char8 as BS
 import Data.List (isInfixOf, sort)
-import System.Directory (createDirectory, listDirectory)
+import System.Directory (createDirectory, createDirectoryLink, doesDirectoryExist, listDirectory,
+                         removeFile, removePathForcibly)
 import System.Environment (setEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO (readFile')
-import System.IO.Error (isPermissionError, tryIOError)
+import System.IO.Error (ioeGetErrorString, isPermissionError, tryIOError)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Timeout (timeout)
@@ -99,6 +103,101 @@ main = withSystemTempDirectory "quint-artifacts" $ \root -> do
   withCompiledModel model (traceTests (bin </> "java"))
   remaining <- listDirectory temp
   unless (null remaining) $ fail "trace tests leaked a workspace"
+  script (bin </> "java") ["echo openjdk 21.0"]
+  prepare (complete ++ "\n/usr/bin/chmod 500 \"$4/apalache/lib\"") complete
+  checked <- timeout 15000000 $ do
+    work <- withCompiledModel model $ \m -> do
+      let path = modelWorkspace m
+      "fixture\n" <- readFile' (path </> "apalache-dist-0.62.4/apalache/lib/apalache.jar")
+      pure path
+    residue <- doesDirectoryExist work
+    when residue (removePathForcibly work)
+    when residue $ fail "read-only archive member leaked"
+    putStrLn "PASS read-only archive member cleanup"
+    prepare complete complete
+    cleanupTests model temp cache bin
+  unless (checked == Just ()) $ fail "cleanup tests timed out"
+
+data Outcome = Success | Failure | Cancel deriving (Eq, Show)
+
+-- Keep a live peer while #27's callback exits normally, fails or is
+-- cancelled. Deny only removal from the test's private temporary parent.
+cleanupTests :: FilePath -> FilePath -> FilePath -> FilePath -> IO ()
+cleanupTests model temp cache bin = do
+  let jar work = work </> "apalache-dist-0.62.4/apalache/lib/apalache.jar"
+      java = bin </> "java"
+      check = Check "I" "S" ["ok"] []
+  withCompiledModel model $ \peer -> do
+    let peerRoot = modelWorkspace peer
+    failures <- forM [(locked, outcome) | locked <- [False, True], outcome <- [Success, Failure, Cancel]] $
+      \(locked, outcome) -> do
+        entered <- newEmptyMVar
+        done <- newEmptyMVar
+        block <- newEmptyMVar
+        let callback m = do
+              let work = modelWorkspace m
+              createDirectoryLink peerRoot (work </> "peer")
+              createDirectoryLink cache (work </> "cache")
+              when locked (setFileMode temp 0o500)
+              putMVar entered (Just work)
+              case outcome of
+                Success -> pure ()
+                Failure -> fail "PRIMARY"
+                Cancel -> takeMVar block
+            start = forkFinally (withCompiledModel model callback) $ \result -> do
+              _ <- tryPutMVar entered Nothing
+              putMVar done result
+            observe tid = do
+              started <- readMVar entered
+              case started of
+                Nothing -> takeMVar done >>= fail . ("callback not reached: " ++) . show
+                Just work -> do
+                  when (outcome == Cancel) (throwTo tid UserInterrupt)
+                  result <- takeMVar done
+                  pure (work, result)
+        (work, result) <- bracket start killThread observe `finally` setFileMode temp 0o700
+        residue <- doesDirectoryExist work
+        let reported err = work `isInfixOf` displayExceptionContext (someExceptionContext err)
+            ok = case (outcome, result) of
+              (Success, Right ()) -> not locked
+              (Success, Left err) -> locked && work `isInfixOf` displayException err
+              (Failure, Left err) ->
+                fmap ioeGetErrorString (fromException err :: Maybe IOException) == Just "PRIMARY" &&
+                reported err == locked
+              (Cancel, Left err) -> fromException err == Just UserInterrupt && reported err == locked
+              _ -> False
+            label = show outcome ++ " denied=" ++ show locked
+        when residue (removePathForcibly work)
+        peerJar <- readFile' (jar peerRoot)
+        cached <- readFile' (cache </> "apalache.tgz")
+        unless (peerJar == "fixture\n" && cached == "fixture") $ fail "peer or cache damaged"
+        if ok && residue == locked then putStrLn ("PASS cleanup " ++ label) >> pure []
+          else pure [label ++ " residue=" ++ show residue ++ " result=" ++ show result]
+    unless (null (concat failures)) $ fail (unlines (concat failures))
+    script java ["echo peer"]
+    result <- runCheck peer check
+    unless (diagnostics result == BS.pack "peer\n") $ fail "peer check failed"
+    script java ["/usr/bin/chmod 500 .."]
+    denied <- tryIOError (runCheck peer check) `finally` setFileMode peerRoot 0o700
+    [child] <- filter ("tlc" `isInfixOf`) <$> listDirectory peerRoot
+    case denied of
+      Left err | (peerRoot </> child) `isInfixOf` displayException err -> putStrLn "PASS TLC cleanup"
+      _ -> fail ("lost TLC cleanup failure " ++ show denied)
+  [] <- listDirectory temp
+  -- The local curl fails after locking the cache parent. Its primary
+  -- failure and the private staging path must both reach the caller.
+  script java ["echo openjdk 21.0"]
+  removeFile (cache </> "quint-linux-amd64")
+  script (bin </> "curl") ["/usr/bin/chmod 500 \"$QUINT_TOOLS_DIR\"", "echo OFFLINE >&2", "exit 7"]
+  staged <- try (withCompiledModel model (const (pure ()))) `finally` setFileMode cache 0o700
+  [stage] <- filter (".download" `isInfixOf`) <$> listDirectory cache
+  case staged of
+    Left err | "OFFLINE" `isInfixOf` displayException err,
+               (cache </> stage) `isInfixOf` displayExceptionContext (someExceptionContext err) ->
+      putStrLn "PASS staging cleanup"
+    _ -> fail ("lost staging cleanup failure " ++ show staged)
+  [] <- listDirectory temp
+  removePathForcibly (cache </> stage)
 
 -- #27 used a local TLC stand-in that wrote a diagnostic and exited 12.
 -- The runner transports regular-file bytes. Only the consumer interprets them.

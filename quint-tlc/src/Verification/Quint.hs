@@ -6,7 +6,10 @@ module Verification.Quint
 
 import Verification.Quint.Process (requireSuccess, runLogged)
 import Verification.Quint.Typecheck (TypecheckResult(..), runTypecheck)
-import Control.Exception (bracket, displayException)
+import Control.Exception (SomeException, annotateIO, bracket, displayException, mask,
+                          someExceptionContext, throwIO, try)
+import Control.Exception.Annotation (ExceptionAnnotation(..), SomeExceptionAnnotation(..))
+import Control.Exception.Context (getAllExceptionAnnotations)
 import Control.Monad (forM_, unless, void, when)
 import qualified Data.ByteString.Char8 as BS
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -16,7 +19,7 @@ import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode)
 import System.FilePath
 import System.IO (IOMode(ReadMode), withBinaryFile)
-import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
+import System.IO.Temp (createTempDirectory, getCanonicalTemporaryDirectory)
 import System.IO.Error (ioeGetLocation, ioeSetFileName, ioeSetLocation, isAlreadyInUseError,
                         isDoesNotExistError, modifyIOError, tryIOError)
 import System.Posix.Files (getFileStatus, getSymbolicLinkStatus, isRegularFile, setFileMode)
@@ -47,6 +50,30 @@ data Result = Result
   , traceJSON :: Maybe BS.ByteString
   } deriving (Eq, Show)
 
+newtype CleanupFailure = CleanupFailure String
+
+instance ExceptionAnnotation CleanupFailure where
+  displayExceptionAnnotation (CleanupFailure message) = message
+
+-- Only remove the directory allocated here. Extracted directories may be
+-- read-only. Keep the original exception (including cancellation) primary.
+withPrivateDirectory :: FilePath -> String -> (FilePath -> IO a) -> IO a
+withPrivateDirectory parent prefix action = mask $ \restore -> do
+  path <- createTempDirectory parent prefix
+  outcome <- try (restore (action path))
+  cleanup <- tryIOError (removePathForcibly path)
+  -- On GHC 9.10 throwIO replaces the context. Carry command and nested
+  -- cleanup annotations across this boundary without wrapping the exception.
+  let rethrow :: SomeException -> IO b
+      rethrow err = foldr (\(SomeExceptionAnnotation note) -> annotateIO note)
+                          (throwIO err) (getAllExceptionAnnotations (someExceptionContext err))
+      describe err = "Quint cleanup failed for " ++ path ++ ": " ++ displayException err
+  case (outcome, cleanup) of
+    (Right value, Right ()) -> pure value
+    (Left primary, Right ()) -> rethrow primary
+    (Right _, Left err) -> fail (describe err)
+    (Left primary, Left err) -> annotateIO (CleanupFailure (describe err)) (rethrow primary)
+
 -- Download into private staging on the cache filesystem. Only complete,
 -- verified files are published. Concurrent publishers install identical bytes.
 asset :: FilePath -> FilePath -> String -> String -> String -> IO FilePath
@@ -65,7 +92,7 @@ asset work cache name url expected = do
       copyFile cached target
       verify target
     Left err | not (isDoesNotExistError err) -> ioError err
-    Left _ -> withTempDirectory cache ".download" $ \stage -> do
+    Left _ -> withPrivateDirectory cache ".download" $ \stage -> do
       let fresh = stage </> name
       void $ requireSuccess work Nothing 180 "curl"
         ["-fsSL", "--retry", "2", "--max-time", "120", "-o", fresh, url]
@@ -97,7 +124,8 @@ withWorkspace action = do
   override <- lookupEnv "QUINT_TOOLS_DIR"
   cache <- maybe (getXdgDirectory XdgCache "quint-tlc") makeAbsolute override
   createDirectoryIfMissing True cache
-  withSystemTempDirectory "quint-tlc" (action cache)
+  temp <- getCanonicalTemporaryDirectory
+  withPrivateDirectory temp "quint-tlc" (action cache)
 
 quintExecutable :: FilePath -> FilePath -> IO FilePath
 quintExecutable work cache = do
@@ -173,7 +201,7 @@ readCoverage = listToMaybe . mapMaybe (parse . words . BS.unpack) . reverse . BS
     parse _ = Nothing
 
 runCheck :: Model -> Check -> IO Result
-runCheck model check = withTempDirectory (modelWorkspace model) "tlc" $ \work -> do
+runCheck model check = withPrivateDirectory (modelWorkspace model) "tlc" $ \work -> do
   let cfg = work </> "check.cfg"
       trace = work </> "trace.json"
   writeFile cfg $ unlines ["INIT " ++ initialState check, "NEXT " ++ nextStep check,
