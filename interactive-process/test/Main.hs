@@ -42,6 +42,12 @@ main = do
       B.hPut stderr "reader closed\n"
       exitWith (ExitFailure 23)
     ["no-reader"] -> hClose stdin >> B.hPutStrLn stderr "closed" >> block
+    ["reject"] -> do
+      hClose stdin
+      B.hPutStrLn stderr "closed"
+      B.hPut stderr diagnostics
+      B.hPutStrLn stderr "rejected"
+      exitWith (ExitFailure 42)
     ["tree"] -> do
       _ <- createProcess (proc exe ["leaf"]) { std_in = NoStream }
       B.hGetLine stdin >>= equal "finish" "exit"
@@ -53,8 +59,9 @@ main = do
     ["block"] -> block
     ["eof"] -> B.hGetContents stdin >>= B.hPut stdout
     _ -> fail "unknown test mode"
-  where
-    block = bracket createPipe (\(r, w) -> hClose r >> hClose w) $ \(r, _) -> void (B.hGetLine r)
+
+block :: IO ()
+block = bracket createPipe (\(r, w) -> hClose r >> hClose w) $ \(r, _) -> void (B.hGetLine r)
 
 payload, diagnostics :: B.ByteString
 payload = B.replicate (2 * 1024 * 1024) '\255'
@@ -84,6 +91,11 @@ tests child = do
   equal "separate exact streams" (payload, diagnostics <> "last diagnostic\n") streams
   closed pipes
 
+  putStrLn "signal exit preserves the last unterminated diagnostic"
+  let signalled = proc "/bin/sh" ["-c", "printf fatal >&2; kill -TERM $$"]
+  fatal <- withChild 5000000 signalled (\p -> communicate p "")
+  equal "terminated" (ExitFailure (-15), ("", "fatal")) fatal
+
   putStrLn "pause a reader after one byte and resume on a separate event"
   result <- run "pause" $ \p -> do
     B.hGet (childOutput p) 1 >>= equal "first byte" (B.take 1 payload)
@@ -98,6 +110,16 @@ tests child = do
     B.hPutStrLn (childInput p) "start"
     B.hGetContents (childError p)
   equal "preclosed" (ExitFailure 23, "reader closed\n") broken
+
+  putStrLn "child rejects input before reading, final diagnostics survive"
+  rejected <- run "reject" $ \p -> do
+    B.hGetLine (childError p) >>= equal "stdin closed" "closed"
+    communicate p payload
+  equal "early exit" (ExitFailure 42, ("", diagnostics <> "rejected\n")) rejected
+  localError <- try @IOException $ run "block" $ \p -> do
+    hClose (childInput p)
+    communicate p "request"
+  check "local write failures still propagate" (either (const True) (const False) localError)
 
   putStrLn "EOF on return and handles closed even without communicate"
   (eofCode, eofPipes) <- run "eof" pure
@@ -132,13 +154,18 @@ tests child = do
   deadline (const (pure ()))
 
   putStrLn "time out during live descendant I/O"
+  -- The finalizer can't reach EOF until the group is stopped. An independent
+  -- limit turns a reversed cleanup order into a test failure instead of a hang.
+  drained <- newEmptyMVar
   let interactTree ready p = do
         ids <- B.hGetLine (childOutput p)
-        putMVar ready (p, ids)
-        B.hGetLine (childOutput p)
+        let drain = timeout 2000000 (B.hGetContents (childError p)) >>= putMVar drained
+        finally (putMVar ready (p, ids) >> block) drain
+      checkDrain = timeout 1000000 (takeMVar drained) >>= equal "cleanup EOF" (Just (Just ""))
   started <- newEmptyMVar
   expired <- try $ withChild 2000000 (child "tree") (interactTree started)
   equal "tree timed out" (Left (ChildTimeout 2000000)) expired
+  checkDrain
   Just (timedPipes, timedIds) <- timeout 1000000 (takeMVar started)
   closed timedPipes
   gone timedIds
@@ -150,6 +177,7 @@ tests child = do
     cancel worker
     outcome <- waitCatch worker
     equal "cancellation" (Just AsyncCancelled) (either fromException (const Nothing) outcome)
+    checkDrain
     closed p
     gone ids
 

@@ -38,4 +38,19 @@ fixture sec-edgar-demo e16362cafa19152b49a1c23ca4ab2306513f94f1
   "${stack[@]}" build sec-edgar-demo:exe:sec-edgar-demo
   "${stack[@]}" path --local-install-root > "$work/demo-root"
 )
-"$tool" "$work/CancelHost" "$(cat demo-root)/bin/sec-edgar-demo"
+demo="$(cat demo-root)/bin/sec-edgar-demo"
+"$tool" "$work/CancelHost" "$demo"
+
+# A valid response with a diagnostic on the same line used to pass.
+cat > noisy-host <<'EOF'
+#!/usr/bin/env bash
+set -eo pipefail
+./CancelHost "$@" | sed -u '1s/^/NOISE /'
+EOF
+chmod +x noisy-host
+if "$tool" "$work/noisy-host" "$demo" > noisy.log 2>&1; then
+  echo "Accepted contaminated Hekate stdout" >&2
+  exit 1
+fi
+grep -F 'invalid Hekate reply' noisy.log || { cat noisy.log >&2; exit 1; }
+echo "Rejected contaminated Hekate stdout"

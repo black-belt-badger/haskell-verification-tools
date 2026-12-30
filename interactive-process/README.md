@@ -10,7 +10,7 @@ to use a single combined log with stdin disabled for compiler invocations.
 Use Stack 3.11.1, GHC 9.10.3 and cabal-install 3.16.1.0. The Linux runner
 needs `pidfd_open` (kernel 5.3 or later and the glibc `sys/pidfd.h` header,
 available on Ubuntu 24.04). Tests inspect `/proc`. The replay also needs
-Bash, Git, tar, gzip and public network access to build the pinned fixtures.
+Bash, Git, GNU sed, tar, gzip and public network access to build the pinned fixtures.
 
 ```sh
 stack --system-ghc --no-install-ghc --lock-file error-on-write test interactive-process
@@ -20,16 +20,20 @@ stack --system-ghc --no-install-ghc --lock-file error-on-write test interactive-
 The local tests run a real child and use pipe events for synchronization.
 They check simultaneous 2 MiB binary writes on each output while feeding
 2 MiB into stdin, a reader paused after one byte, a preclosed reader,
-exact final diagnostics on exit 17 and automatic EOF. They also check
+exact final diagnostics on exit 17, early stdin rejection on exit 42 and
+automatic EOF. They also check
 launch failure, stalled reads, writes and exit, and a buffered close that
 fails both with and without a prior exception. On cancellation, timeout
 and normal exit they check that the leader was reaped and the grandchild
-is gone or dead awaiting init. The normal-exit grandchild inherits the
+is gone or dead awaiting init. Timeout and cancellation must let a callback
+finalizer drain stderr to EOF. The normal-exit grandchild inherits the
 pipes, so waiting for EOF before terminating it would hang.
 
 The [replay](../checks/interactive-process/replay.sh) builds a separate
 [caller](../checks/interactive-process/Main.hs) against the Cabal source
-distribution and exports both programs at exact commits. No Python runs.
+distribution and exports both programs at exact commits. The caller uses
+`aeson` to parse complete Hekate replies. A negative control prefixes the
+first reply with a diagnostic and requires rejection. No Python runs.
 
 | Pinned input | Observed result and scope |
 | --- | --- |
@@ -81,13 +85,18 @@ checkPeer executable = withChild 5000000 (proc executable []) $ \p -> do
   starts unbuffered. Drain both outputs concurrently when either could
   fill before a marker. `communicate` writes the last input, closes stdin
   and strictly collects the remaining stdout and stderr concurrently.
-  It assumes output fits in memory. Use streaming reads for larger data.
+  If the peer closes stdin early, `communicate` tolerates a broken pipe
+  so the caller still receives final diagnostics and status. Check the
+  reply for acknowledgement or write directly when delivery errors matter.
+  Capture assumes output fits in memory. Use streaming reads for larger data.
   Do not return lazy reads or leave worker threads using the handles.
 * A Linux process descriptor observes leader exit without reaping, so
   the group ID remains reserved while inherited writers are terminated.
   On exit, failure or cancellation the helper sends SIGKILL to the group,
   closes the handles and reaps the direct child. Cleanup allows a separate
   five seconds for reaping. A delayed waiter continues if that limit expires.
+  On timeout or cancellation the group is signalled before joining the
+  callback. Keep callback finalizers bounded, since they must finish too.
   Use trusted fixtures that stay in the group. Detached processes, external
   reapers, blocked kernel launch and uninterruptible callbacks are outside
   this guarantee.

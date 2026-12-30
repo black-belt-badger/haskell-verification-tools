@@ -6,15 +6,15 @@ module Verification.Process.Interactive
   ) where
 
 import Control.Concurrent (rtsSupportsBoundThreads, threadWaitRead)
-import Control.Concurrent.Async (async, concurrently, wait)
+import Control.Concurrent.Async (async, concurrently, wait, waitBoth, withAsync)
 import Control.Exception
-import Control.Monad (unless, when)
+import Control.Monad (unless, void, when)
 import qualified Data.ByteString as BS
 import Foreign.C.Error (throwErrnoIfMinus1)
 import Foreign.C.Types (CInt(..), CUInt(..))
 import System.Exit (ExitCode)
 import System.IO
-import System.IO.Error (catchIOError, isDoesNotExistError)
+import System.IO.Error (catchIOError, isDoesNotExistError, isResourceVanishedError)
 import System.Posix.IO (closeFd)
 import System.Posix.Signals (sigKILL, signalProcessGroup)
 import System.Posix.Types (CPid(..), Fd(..))
@@ -51,9 +51,15 @@ withChild micros spec interactWith = do
           mapM_ (\h -> hSetBinaryMode h True) handles
           hSetBuffering input NoBuffering
           interactWith (Pipes input output err) <* hClose input
-    result <- try @SomeException $ restore $ do
-      timed <- timeout micros $ concurrently (watchLeader pid) run
-      maybe (throwIO (ChildTimeout micros)) (pure . snd) timed
+        -- A callback finalizer can be waiting for EOF. Stop the group before
+        -- withAsync cancels and joins the workers, even on external cancellation.
+        stop = void (try @SomeException (killGroup pid))
+    result <- try @SomeException $
+      withAsync (restore (watchLeader pid)) $ \leader ->
+        withAsync (restore run) $ \worker ->
+          flip onException stop $ do
+            timed <- restore (timeout micros (waitBoth leader worker))
+            maybe (throwIO (ChildTimeout micros)) (pure . snd) timed
     -- Never signal a recycled group ID. Reap only after the last signal.
     -- Attempt every finalizer, giving the original failure precedence.
     cleanup <- mapM (try @SomeException) (killGroup pid : map hClose handles)
@@ -84,12 +90,16 @@ killGroup pid = signalProcessGroup sigKILL pid `catchIOError` \err ->
   unless (isDoesNotExistError err) (ioError err)
 
 -- | Write a final request, close stdin and strictly collect both remaining
--- streams concurrently. For large or untrusted output use streaming reads.
+-- streams concurrently. A peer may close stdin early to reject a request.
+-- Keep draining in that case. Use direct writes if delivery errors matter.
+-- For large or untrusted output use streaming reads.
 communicate :: Pipes -> BS.ByteString -> IO (BS.ByteString, BS.ByteString)
 communicate pipes request = snd <$> concurrently send collect
   where
     send = do
-      unless (BS.null request) $ BS.hPut (childInput pipes) request
-      hClose (childInput pipes)
+      unless (BS.null request) $ allowBrokenPipe (BS.hPut (childInput pipes) request)
+      allowBrokenPipe (hClose (childInput pipes))
+    allowBrokenPipe action = catchIOError action $ \err ->
+      unless (isResourceVanishedError err) (ioError err)
     collect = concurrently (BS.hGetContents (childOutput pipes))
                            (BS.hGetContents (childError pipes))
