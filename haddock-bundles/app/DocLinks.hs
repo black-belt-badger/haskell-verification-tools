@@ -62,7 +62,8 @@ htmlLinks markdown = go 0 False Nothing mempty . canonicalizeTags . parseTags
     go svg style heading found (tag : rest) = case tag of
       TagOpen name attrs ->
         let depth = svg + if name == "svg" then 1 else 0
-            values = Map.fromList attrs
+            -- HTML keeps the first occurrence of a repeated attribute.
+            values = Map.fromList (reverse attrs)
             at key = Map.findWithDefault "" key values
             targets = [at "href", at "src"] ++
               [at "xlink:href" | depth > 0, Map.notMember "href" values] ++
@@ -257,7 +258,7 @@ srcset s = case span (not . htmlSpace) (dropWhile (\x -> x == ',' || htmlSpace x
 -- Keep URI syntax separate from file-system resolution. Some checked links
 -- use literal UTF-8 filenames and spaces, as well as percent escapes.
 cleanUrl :: String -> String
-cleanUrl = filter (`notElem` ("\r\n\t" :: String)) . dropWhile (<= ' ')
+cleanUrl = filter (`notElem` ("\r\n\t" :: String)) . dropWhileEnd (<= ' ') . dropWhile (<= ' ')
 
 reference :: String -> (String, String, Bool)
 reference url =
@@ -285,13 +286,18 @@ localTarget root page original path = do
 -- Do not map malformed UTF-8 onto a different, existing filename.
 localReference :: String -> Either String (Maybe (FilePath, String))
 localReference url
-  | "file:" `isPrefixOf` map toLower (cleanUrl url) = Left "file URI"
+  | "file:" `isPrefixOf` map toLower cleaned = Left "file URI"
+  -- An empty authority (///path, //?query or //#fragment) must not
+  -- exempt an absolute path from the standalone root boundary.
+  | Just rest <- stripPrefix "//" cleaned
+  , null (takeWhile (`notElem` ("/?#" :: String)) rest) = Left "absolute local path"
   | external = Right Nothing
   | otherwise = do
       file <- decode path
       name <- decode fragment
       pure (Just (file, name))
   where
+    cleaned = cleanUrl url
     (path, fragment, external) = reference url
     decode part = case UTF8.decodeUtf8' (percentBytes part) of
       Left _ -> Left "invalid UTF-8 escape"

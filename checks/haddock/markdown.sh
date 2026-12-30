@@ -111,6 +111,8 @@ EOF
 [html](page.htm#legacy) ![icon](mark.svg#dot)
 [skip](https://example.invalid/no.md#missing) [remote](//example.invalid/no)
 [mail](mailto:user@example.invalid)
+<a href=" README.md#title ">padded</a>
+<a href="README.md" href="ignored.md">first attribute wins</a>
 `[not a link](absent.md)`
 EOF
   check "$dir"
@@ -118,6 +120,11 @@ EOF
   broken "$dir" '[wrong](docs/Żółć%20%231.MD#łódź-2)' 'missing anchor'
   broken "$dir" '[outside](%2e%2e%2fempty)' 'link outside root'
   broken "$dir" '[absolute](%2Fetc%2Fhosts)' 'absolute local path'
+  broken "$dir" '[absolute](///missing.md)' 'absolute local path'
+  broken "$dir" '[empty](//#title)' 'absolute local path'
+  broken "$dir" '<img src="//?raw=1">' 'absolute local path'
+  broken "$dir" '<a href="missing.md" HREF="README.md">duplicate</a>' 'broken local link missing.md'
+  broken "$dir" '<a href="README.md%20">literal space</a>' 'broken local link README.md%20'
   broken "$dir" '[file](file:///etc/hosts)' 'file URI'
   broken "$dir" '[null](README.md%00x)' 'NUL in link'
   broken "$dir" '[invalid](%FF)' 'invalid UTF-8 escape'
@@ -150,6 +157,9 @@ EOF
   refuse 'invalid UTF-8 Markdown' special
   rm special/invalid.md
   mv "$work/bin/cmark-gfm" "$work/render"
+  refuse 'cmark-gfm' special
+  printf '%s\n' '#!/bin/sh' 'echo "<p>partial output</p>"' 'exit 7' > "$work/bin/cmark-gfm"
+  chmod +x "$work/bin/cmark-gfm"
   refuse 'cmark-gfm' special
   mv "$work/render" "$work/bin/cmark-gfm"
   echo "PASS $locale standalone link, encoding, containment and setup controls"

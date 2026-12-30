@@ -25,8 +25,10 @@ sibling checkout or network connection is needed by the installed command.
 * Resolve relative links against the containing page. Ignore queries,
   split off the fragment and decode UTF-8 percent escapes once. An empty
   path refers to the current page. Check existing files and directories.
-  Reject absolute local paths, `file:` URIs and traversal above the root.
-  Skip other schemes and URLs with an authority such as `//example.org`.
+  Reject absolute local paths (including `///path`), `file:` URIs and
+  traversal above the root. Skip other schemes and URLs with a nonempty
+  authority such as `//example.org`. Surrounding whitespace in HTML URLs
+  is ignored. Use `%20` for a leading or trailing space in a filename.
 * Match fragments exactly. Markdown heading IDs use lowercased rendered
   text, keeping letters, numbers, underscores, hyphens and spaces. Spaces
   become hyphens. Repeated IDs take the first free suffix (`-1`, `-2`, …).
