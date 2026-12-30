@@ -1,0 +1,15 @@
+name: rollout-summary
+version: 0.1.0.0
+synopsis: Read-only summaries of public GitHub rollout issues
+dependencies: [base >= 4.20 && < 5, aeson, bytestring, containers, process, text]
+ghc-options: -Wall -Wcompat
+executables:
+  rollout-summary:
+    main: Main.hs
+    source-dirs: [app, src]
+    ghc-options: -threaded
+tests:
+  rollout-tests:
+    main: Main.hs
+    source-dirs: [test, src]
+    ghc-options: -threaded

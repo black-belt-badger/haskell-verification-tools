@@ -7,6 +7,10 @@ multiple projects need the same verification machinery.
 
 ## Packages
 
+[rollout-summary](rollout-summary/README.md) reports progress across public
+GitHub issues. It compares direct children with linked issues and checks
+push CI on the commits that closed them. It produces Markdown or JSON.
+
 [quint-tlc](quint-tlc/README.md) returns [typechecked Quint JSON](quint-tlc/README.md#standalone-typechecking)
 without Java, Node or TLC. It also compiles Quint models and runs TLC checks.
 The [independent Stack consumer](quint-tlc/README.md#independent-stack-consumer)
