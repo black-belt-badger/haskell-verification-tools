@@ -13,7 +13,7 @@ local children offline after the build. The separate replay downloads
 pinned programs.
 
 For compiler invocations with no input and one combined log, see the
-[Quint runner](../quint-tlc/src/Verification/Quint/Process.hs).
+[Quint runner][quint-process-hs].
 
 ## Run from a clean checkout
 
@@ -46,8 +46,8 @@ case stdout and stderr must be closed at 500 ms, the caller must receive
 the original callback exception while the peer is still alive, and the
 child must eventually be reaped with all three handles closed.
 
-The [replay](../checks/interactive-process/replay.sh) builds a separate
-[caller](../checks/interactive-process/Main.hs) against the Cabal source
+The [replay][interactive-process-replay-sh] builds a separate
+[caller][interactive-process-main-hs] against the Cabal source
 distribution and exports both programs at exact commits. The caller uses
 `aeson` to parse complete Hekate replies. A negative control prefixes the
 first reply with a diagnostic and requires rejection. No Python runs.
@@ -126,3 +126,7 @@ Tests also use `directory`. Compared with `fea52dc`, locked Stack
 `ls dependencies` grew from 108 to 109 entries, solely this local package.
 The two application builds are isolated replay costs. Neither application
 nor Quint is a dependency of the helper.
+
+[quint-process-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/quint-tlc/src/Verification/Quint/Process.hs
+[interactive-process-replay-sh]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/interactive-process/replay.sh
+[interactive-process-main-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/interactive-process/Main.hs
