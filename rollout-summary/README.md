@@ -1,9 +1,18 @@
 # Public GitHub rollout summaries
 
-Use `rollout-summary` to see which direct sub-issues are open, which
-completed changes have green push CI, and which references need review.
-It reads GitHub and writes a report to stdout. Only the tracker owner
-decides whether to publish a report or change a relationship.
+Which parts of a rollout are complete, and which claims still need
+evidence? Give `rollout-summary` a public GitHub tracker URL. It returns
+a Markdown or JSON report of direct sub-issues, related references and
+push checks on the commits that closed issues.
+
+The [offline example](test/Main.hs) starts with 28 of 41 items completed.
+Linking nine more issues changes the result to 36 of 50. Checking the old
+Markdown with `--check` now fails with `Stale rollout summary`. A mention
+alone never changes the count.
+
+Live reports require authenticated GitHub CLI access. A successful build
+of a shared tool cannot prove another project has adopted it. The tracker
+owner decides which relationships to change and whether to publish a report.
 
 ## Run from a clean checkout
 

@@ -1,8 +1,18 @@
 # Archive inventory
 
-`Verification.Archive.Inventory` checks the observations from a caller's
-archive reader. It compares paths, SHA-256 digests and optional executable
-flags. Use it in a verification component. It does no file IO or extraction.
+A local build can read a file that never made it into the release.
+Give `Verification.Archive.Inventory` an independent list of expected files
+and one observation for each entry your archive reader decoded. For each
+path it compares the SHA-256 digest and, when requested, the executable flag.
+
+For example, the [library example](#use-the-library) expects an executable
+`demo-1/run.sh`. A match returns an empty list. Omitting the script reports
+`Missing` at that path. The caller chooses the file list and handles input
+limits, archive decoding and extraction. The library itself performs no
+file I/O.
+
+The [tests](test/Main.hs) run locally after Stack fetches dependencies.
+The separate replay below downloads real packages.
 
 ## Run the checks
 

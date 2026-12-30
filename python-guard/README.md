@@ -1,8 +1,20 @@
 # Python regression guard
 
-This Stack executable checks a consumer's staged Git tree and its actual release
-archives. A reviewed baseline lives at `.python-guard.jsonl` in **that consumer**.
-The guard never runs a discovered command or extracts an archive.
+A build script can introduce a Python dependency without adding a
+`.py` file. Give `python-guard` the consumer's staged Git tree, its release
+archives and a trusted base commit. It reports files and invocations as
+JSON Lines. The consumer reviews the baseline in `.python-guard.jsonl`
+and decides which exceptions have independent value.
+
+For example, an empty baseline passes when the selected inputs contain
+no findings. Stage a new Python script and `check` reports its path and
+exits unsuccessfully. The guard reads the Git index, so unstaged edits
+are outside this check. It never runs a discovered command or extracts
+an archive.
+
+The [tests](test/Main.hs) use local Git repositories and archives after
+the initial Stack build. Checking a change also requires the trusted Git
+commit to be available locally.
 
 ## Run from a clean tools checkout
 

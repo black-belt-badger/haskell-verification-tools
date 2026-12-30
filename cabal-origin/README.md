@@ -1,9 +1,19 @@
 # Cabal origin verification
 
-Use this library in a verification component to check what Cabal selected
-and what it installed. The calling project owns the expected package
-graph, trusted pins, public/private boundaries, extraction policy and CLI
-behaviour. A successful solve alone says nothing about an installation.
+Did the test use the library you just edited? Give this library Cabal's
+build plan, the project root and the package source you expect. It can
+trace a dependency to its origin and check installation records and files
+against independent expectations.
+
+For example, the [checkout check](#project-checkouts-and-build-styles)
+resolves a relative path from the project root. A match returns the
+verified origin. A different checkout with the same package name and
+version fails. A plan alone cannot confirm which files were installed.
+
+The caller supplies trusted revisions, component boundaries and the
+expected package graph. The [local tests](test/Main.hs) run offline once
+Stack has the dependencies. The installation replay also fetches real
+projects and packages.
 
 ## Run from a clean checkout
 
@@ -28,9 +38,9 @@ remove it after inspection. CI retains the evidence for seven days.
 
 ### Fixture coverage
 
-The [fixture script](../checks/cabal-origin/fixtures.sh) exports exact
+The [fixture script][cabal-origin-fixtures-sh] exports exact
 public revisions and asks Cabal to generate complete plans. The
-[external caller](../checks/cabal-origin/Main.hs) checks them against
+[external caller][cabal-origin-main-hs] checks them against
 independent expectations. No sibling checkout or application dependency
 is needed. No Python program is run.
 
@@ -39,7 +49,7 @@ is needed. No Python program is run.
 | [Ollama Demo](https://github.com/black-belt-badger/ollama-demo/blob/ca6f95efc8d20a44f800bfa1f03cccb8a7796c8a/ci/archive-inputs.json) | Release and same-version API replacement plans. Check build-tool and library edges, archive path, source and descriptor digests. Reject a stale release, a changed archive and a changed descriptor. |
 | [SEC filing-replay](https://github.com/black-belt-badger/sec-edgar-client/tree/061e63193e21484027085b337c7b46586a2c84af/examples/downstream) | Signed repository and Git plans. Check public, private and transitive dependencies, shared origins, exact commits and source digests. Reject wrong revisions and digest substitutions. |
 | [SEC Demo](https://github.com/black-belt-badger/sec-edgar-demo/blob/e16362cafa19152b49a1c23ca4ab2306513f94f1/ci/verify_install.py) | Install plan for a local sdist. Check both library and executable against staged bytes and independent release pins. Reject correct bytes at the wrong path. |
-| [Small external installation](../checks/cabal-origin/probe) | Build and install a library and executable in a new store. Run the copy from an empty directory. Check both receipts and binary bytes. Reject missing, truncated, repeated, changed and stale evidence. |
+| [Small external installation][cabal-origin-probe] | Build and install a library and executable in a new store. Run the copy from an empty directory. Check both receipts and binary bytes. Reject missing, truncated, repeated, changed and stale evidence. |
 
 The five application plans use Cabal dry runs. The small installation
 executes a real build. Full application builds, package-specific checks
@@ -101,7 +111,7 @@ separately. For example, a Hackage unit can have a local build style.
 `storeUnit u` still tests for a global build. Tests that previously
 updated the Boolean field can now use `u { buildStyle = Just Local }`.
 
-The [external Hekate consumer](../checks/cabal-origin/hekate/Main.hs)
+The [external Hekate consumer][hekate-main-hs]
 uses a joint plan produced by `./tools/verify-release package "$evidence"`
 at [Hekate f5d9157](https://github.com/black-belt-badger/hekate/tree/f5d91574049de275b1016fc0dad6134c081a8ef3).
 With `jq` installed, run this from a clean tools checkout at a published
@@ -157,3 +167,8 @@ On LTS 24.67, `stack ls dependencies cabal-origin` lists 75 packages
 including compiler packages and the library. It adds no external package
 to the tools project at `6e66442616e7de683e940383cbc507fd67f1ae51`.
 It reuses the SHA-256 implementation from `archive-inventory`.
+
+[cabal-origin-fixtures-sh]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/fixtures.sh
+[cabal-origin-main-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/Main.hs
+[cabal-origin-probe]: https://github.com/black-belt-badger/haskell-verification-tools/tree/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/probe
+[hekate-main-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/cabal-origin/hekate/Main.hs
