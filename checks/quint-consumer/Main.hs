@@ -5,9 +5,10 @@ module Main (main) where
 import Control.Concurrent (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async (concurrently)
 import Control.Monad (unless, when)
-import Data.Aeson (Value, eitherDecodeStrict', object, withObject, (.:), (.=))
+import Data.Aeson (Object, Value, eitherDecodeStrict', encode, object, withObject, (.:), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import qualified Data.ByteString.Char8 as BS
+import qualified Data.ByteString.Lazy as BL
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import GHC.Clock (getMonotonicTimeNSec)
@@ -24,13 +25,30 @@ safe r = exitCode r == ExitSuccess && coverage r == Just (Coverage 4 3 0)
   && null (errors r) && traceJSON r == Nothing
   && "Model checking completed. No error has been found." `elem` BS.lines (diagnostics r)
 
--- Compare the complete numbered states, including the variable name.
-states :: Value -> Parser [(Int, Value)]
-states = withObject "TLC trace" $ \trace -> do
+type State = (Int, Value)
+
+path :: [State]
+path = [(n + 1, object ["level" .= n]) | n <- [0..2]]
+
+-- TLC records the numbered states twice. Each action must connect the
+-- adjacent states in the reported path, in the same order.
+checkTrace :: Value -> Parser ()
+checkTrace = withObject "TLC trace" $ \trace -> do
   vars <- trace .: "vars" :: Parser [String]
   unless (vars == ["level"]) $ fail "unexpected trace variables"
   counterexample <- trace .: "counterexample"
-  counterexample .: "state"
+  observed <- counterexample .: "state"
+  unless (observed == path) $ fail ("unexpected states: " ++ show observed)
+  actions <- counterexample .: "action" :: Parser [(State, Object, State)]
+  edges <- mapM edge actions
+  unless (edges == zip path (drop 1 path)) $ fail "actions contradict the state path"
+  where
+    edge (from, action, to) = do
+      name <- action .: "name" :: Parser String
+      location <- action .: "location"
+      source <- location .: "module" :: Parser String
+      unless (name == ":=" && source == "Beacon") $ fail "unexpected trace action"
+      pure (from, to)
 
 witness :: Result -> Either String ()
 witness r = do
@@ -38,9 +56,7 @@ witness r = do
   unless (errors r == ["Error: Invariant belowTwo is violated.",
                        "Error: The behavior up to this point is:"]) $ Left "wrong violation"
   bytes <- maybe (Left "missing trace") Right (traceJSON r)
-  observed <- eitherDecodeStrict' bytes >>= parseEither states
-  let expected = [(n + 1, object ["level" .= n]) | n <- [0..2]]
-  unless (observed == expected) $ Left ("unexpected states: " ++ show observed)
+  eitherDecodeStrict' bytes >>= parseEither checkTrace
 
 verify :: Model -> IO ()
 verify model = do
@@ -67,8 +83,16 @@ verify model = do
   refuse "wrong invariant" bad {diagnostics = "Error: Invariant other is violated.\nError: The behavior up to this point is:\n"}
   refuse "missing trace" bad {traceJSON = Nothing}
   refuse "malformed trace" bad {traceJSON = Just "{"}
-  refuse "wrong state" bad {traceJSON = Just
-    "{\"vars\":[\"level\"],\"counterexample\":{\"state\":[[1,{\"level\":0}],[2,{\"level\":1}],[3,{\"level\":1}]]}}"}
+  let assignment = object ["name" .= (":=" :: String),
+                           "location" .= object ["module" .= ("Beacon" :: String)]]
+      steps = zipWith (\a b -> (a, assignment, b)) path (drop 1 path)
+      sample values actions = bad {traceJSON = Just . BL.toStrict . encode $ object
+        ["vars" .= ["level" :: String], "counterexample" .= object
+          ["state" .= values, "action" .= actions]]}
+  either (reject bad) pure (witness (sample path steps))
+  refuse "wrong states" (sample (reverse path) steps)
+  refuse "missing transition" (sample path (take 1 steps))
+  refuse "contradictory transitions" (sample path (reverse steps))
   unknown <- run "notDeclared"
   unless (exitCode unknown == ExitFailure 151 && traceJSON unknown == Nothing &&
           "Error: The invariant notDeclared specified in the configuration file\nis not defined in the specification."

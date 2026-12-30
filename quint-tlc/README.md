@@ -130,7 +130,8 @@ Keep this dependency out of published application libraries.
 Each timed pair compiles Beacon twice with distinct endpoints and workspaces.
 Both sessions must be live before either proceeds. Each requires `inRange`
 to finish with 4 generated states, 3 distinct and 0 queued, then `belowTwo`
-to exit 12 with the named violation and levels `[0,1,2]`. An unknown
+to exit 12 with the named violation and levels `[0,1,2]`. The two Beacon
+assignments must connect those exact numbered states in order. An unknown
 invariant, unrelated exit, incomplete coverage and missing, malformed or
 incorrect traces must all fail verification. The replay checks cleanup,
 repeats with downloads disabled and finally damages its disposable cached
