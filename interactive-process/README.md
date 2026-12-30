@@ -29,6 +29,13 @@ is gone or dead awaiting init. Timeout and cancellation must let a callback
 finalizer drain stderr to EOF. The normal-exit grandchild inherits the
 pipes, so waiting for EOF before terminating it would hang.
 
+The [full-pipe regression](https://github.com/black-belt-badger/haskell-verification-tools/issues/38) uses two self-expiring 6.5-second
+peers. A test-only linker wrapper denies group stops for those two peers.
+Both pipes are full, and one handle also has ten buffered bytes. In each
+case stdout and stderr must be closed at 500 ms, the caller must receive
+the original callback exception while the peer is still alive, and the
+child must eventually be reaped with all three handles closed.
+
 The [replay](../checks/interactive-process/replay.sh) builds a separate
 [caller](../checks/interactive-process/Main.hs) against the Cabal source
 distribution and exports both programs at exact commits. The caller uses
@@ -93,8 +100,11 @@ checkPeer executable = withChild 5000000 (proc executable []) $ \p -> do
 * A Linux process descriptor observes leader exit without reaping, so
   the group ID remains reserved while inherited writers are terminated.
   On exit, failure or cancellation the helper sends SIGKILL to the group,
-  closes the handles and reaps the direct child. Cleanup allows a separate
-  five seconds for reaping. A delayed waiter continues if that limit expires.
+  starts the reaper and closes both output handles. If the interaction
+  failed, a separate worker closes stdin so a blocked flush cannot delay
+  these steps. The caller waits up to five seconds total for the input
+  close and reap. If the stop fails, a live peer can keep the input pipe
+  open. The workers continue after the deadline while the verifier runs.
   On timeout or cancellation the group is signalled before joining the
   callback. Keep callback finalizers bounded, since they must finish too.
   Use trusted fixtures that stay in the group. Detached processes, external

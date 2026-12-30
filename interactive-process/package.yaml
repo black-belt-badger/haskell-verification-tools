@@ -16,5 +16,6 @@ tests:
   interactive-tests:
     main: Main.hs
     source-dirs: test
-    ghc-options: -threaded -rtsopts
+    c-sources: test/full-pipe.c
+    ghc-options: -threaded -rtsopts -optl-Wl,--wrap=killpg
     dependencies: [interactive-process, directory]
