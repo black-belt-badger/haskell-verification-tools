@@ -82,6 +82,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmark-gfm
+      - name: Check four isolated Hekate source distributions in both locales
+        env:
+          STACK_YAML: ${{ github.workspace }}/stack.yaml
+        run: ./checks/haddock/markdown.sh
       - name: Refresh the Cabal package index for fixture generation
         run: cabal update
       - name: Replay paired SEC/EDGAR Haddock bundles in both locales

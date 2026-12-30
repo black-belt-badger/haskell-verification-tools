@@ -1,9 +1,9 @@
 name: haddock-bundles
 version: 0.1.0.0
-synopsis: Offline Haddock bundle packaging and link verification
+synopsis: Offline Haddock bundle packaging and standalone Markdown link verification
 executables:
   haddock-bundles:
     main: Main.hs
     source-dirs: app
     ghc-options: -Wall -Wcompat -Werror
-    dependencies: [aeson, base, bytestring, containers, directory, filepath, process, tagsoup, tar, temporary, text, xml-conduit, zlib]
+    dependencies: [aeson, base, bytestring, containers, directory, filepath, process, tagsoup, tar, temporary, text, unix, xml-conduit, zlib]

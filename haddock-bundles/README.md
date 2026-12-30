@@ -1,9 +1,86 @@
 # Haddock bundles
 
-Use Linux with Stack 3.11.1, GHC 9.10.3 and `cmark-gfm`. The command
-reads Cabal-produced gzip source and Haddock tarballs containing regular
-files and directories under the declared package-version directory. It
-writes normalized USTAR gzip bundles. The checker reads UTF-8 Markdown,
+Use Linux with Stack 3.11.1, GHC 9.10.3 and `cmark-gfm` on PATH.
+
+## Check one extracted source distribution
+
+Run the public command once per package, with only its packaged files
+under `ROOT`. This example starts in a clean tools checkout.
+
+```sh
+stack --system-ghc --no-install-ghc --lock-file error-on-write run haddock-bundles -- \
+  check-markdown /path/to/hekate-shared-0.1.0.0
+```
+
+The caller validates and extracts the archive into a private, stable
+directory. Its canonical path is the boundary. All entries underneath
+must be regular files or directories. The command rejects symlinks,
+including directory loops, and special files before reading documents.
+Keep the tree unchanged during verification. No policy, generated index,
+sibling checkout or network connection is needed by the installed command.
+
+* Scan every UTF-8 `.md` file recursively (case-insensitive extension).
+  Require at least one page. Render with `cmark-gfm`, including tables,
+  reference links, images and inline HTML. Code samples are never run.
+* Resolve relative links against the containing page. Ignore queries,
+  split off the fragment and decode UTF-8 percent escapes once. An empty
+  path refers to the current page. Check existing files and directories.
+  Reject absolute local paths, `file:` URIs and traversal above the root.
+  Skip other schemes and URLs with an authority such as `//example.org`.
+* Match fragments exactly. Markdown heading IDs use lowercased rendered
+  text, keeping letters, numbers, underscores, hyphens and spaces. Spaces
+  become hyphens. Repeated IDs take the first free suffix (`-1`, `-2`, …).
+  Setext headings and inline emphasis work. Fenced comments are not headings.
+  HTML IDs and named anchors are recognized in Markdown and `.html`/`.htm`.
+  SVG fragments follow the bundle rules for IDs, views and media fragments.
+  Reject fragments on directories and other file types. Only Markdown
+  pages are scanned for outgoing links.
+* Exit 0 prints a summary. Exit 1 reports a failure on stderr. A broken
+  link identifies its source page and rendered URL. The caller retains
+  policy for required pages, routes, examples and quickstarts.
+
+### External Stack use
+
+Use a tools-only `stack.yaml` and pin the full tested Git revision. Use
+a PR head for testing and the landed SHA after green push CI for adoption.
+
+```yaml
+snapshot: lts-24.67
+compiler: ghc-9.10.3
+packages: []
+extra-deps:
+  - git: https://github.com/black-belt-badger/haskell-verification-tools.git
+    commit: <full-40-character-tools-commit>
+    subdirs: [haddock-bundles]
+```
+
+```sh
+stack --system-ghc --no-install-ghc --local-bin-path "$PWD/bin" install haddock-bundles
+./bin/haddock-bundles check-markdown "$ROOT"
+```
+
+Commit the generated Stack lock and use `--lock-file error-on-write` for
+subsequent installs. `unix` is a direct dependency for file type checks.
+The locked repository dependency list is unchanged.
+
+### Replay standalone Markdown checks
+
+Run [`./checks/haddock/markdown.sh`](../checks/haddock/markdown.sh) from
+the repository root to build the executable from its Cabal sdist in an
+isolated Stack project. Optionally pass an installed executable as its
+only argument. Setup requires Bash, Git, GNU coreutils, tar, cabal-install
+3.16.1.0 and public network access. The replay builds four sdists from
+[pinned Hekate sources](https://github.com/black-belt-badger/hekate/tree/41a6c83c393d2194fe6e1a9fba427a4803ba7dca).
+It checks each extraction independently under `C` and `C.utf8` with only
+`cmark-gfm` on PATH. It removes an actual linked file, injects broken
+references, images, fragments and sibling links, and exercises duplicate
+headings, Unicode, path containment, and missing renderer diagnostics.
+
+## Pack and check paired Haddock archives
+
+The bundle commands read Cabal-produced gzip source and Haddock tarballs
+containing regular files and directories under the package-version directory. The
+packer writes normalized USTAR gzip bundles. The checker reads UTF-8 Markdown,
 HTML, CSS, SVG and the Haddock JSON index. SVG document types are refused.
 
 Supply the release owner's trusted JSON policy. It lists package names,
