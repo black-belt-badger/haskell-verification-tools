@@ -2,9 +2,9 @@
 {-# LANGUAGE TypeApplications #-}
 module Verification.Quint.Process (runLogged, runLoggedIn, requireSuccess) where
 
-import Control.Concurrent (threadWaitRead)
-import Control.Exception (SomeException, bracket, mask, onException, throwIO, try)
-import Control.Monad (unless, void)
+import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar, threadWaitRead)
+import Control.Exception (SomeException, bracket, mask, throwIO, try)
+import Control.Monad (unless)
 import qualified Data.ByteString.Char8 as BS
 import Foreign.C.Error (throwErrnoIfMinus1)
 import Foreign.C.String (peekCString, withCString)
@@ -46,8 +46,9 @@ runLoggedIn work directory environment seconds command args =
             unless (isDoesNotExistError err) (ioError err)
       outcome <- try @SomeException (restore (timeout (seconds * 1000000) watch))
       -- No waitForProcess before the final group signal, even on normal exit.
-      mapM_ stop pid `onException` void (waitForProcess child)
-      code <- waitForProcess child
+      stopped <- try @SomeException (mapM_ stop pid)
+      code <- reap child
+      either throwIO pure stopped
       finished <- either throwIO pure outcome
       pure (code <$ finished)
     hClose output
@@ -69,6 +70,18 @@ watchLeader pid = bracket open closeFd threadWaitRead
 
 foreign import capi unsafe "sys/pidfd.h pidfd_open"
   pidfdOpen :: CPid -> CUInt -> IO CInt
+
+-- Called while masked, after the final signal attempt. The worker is the
+-- sole waiter. Only the caller's wait on its result can be interrupted or
+-- expire, so cancellation cannot abandon a child that exits later.
+reap :: ProcessHandle -> IO ExitCode
+reap child = do
+  result <- newEmptyMVar
+  _ <- forkFinally (waitForProcess child) (putMVar result)
+  status <- timeout 2000000 (takeMVar result)
+  case status of
+    Nothing -> fail "Quint child still awaiting reap after 2 seconds"
+    Just outcome -> either throwIO pure outcome
 
 requireSuccess :: FilePath -> Maybe [(String, String)] -> Int -> FilePath -> [String] -> IO BS.ByteString
 requireSuccess work environment seconds command args = do

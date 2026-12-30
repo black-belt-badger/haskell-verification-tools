@@ -4,7 +4,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 
-static int observing, calls, state;
+static int observing, calls, state, deny_stop;
 static pid_t leader;
 
 static int child_state(pid_t pid) {
@@ -17,9 +17,10 @@ static int child_state(pid_t pid) {
     return info.si_pid ? 1 : 0;
 }
 
-void observe_start(void) {
+void observe_start(int deny) {
     calls = 0;
     leader = 0;
+    deny_stop = deny;
     observing = 1;
 }
 
@@ -29,7 +30,15 @@ int __wrap_killpg(pid_t group, int sig) {
     ++calls;
     leader = group;
     state = child_state(group);
+    if (deny_stop) {
+        errno = EPERM;
+        return -1;
+    }
     return 0;
+}
+
+int observe_current(void) {
+    return calls == 1 ? child_state(leader) : -3;
 }
 
 int observe_finish(void) {
