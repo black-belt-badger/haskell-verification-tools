@@ -40,7 +40,9 @@ test-suite process-tests
   hs-source-dirs:
       test
       src
-  ghc-options: -Wall -Wcompat -threaded
+  ghc-options: -Wall -Wcompat -threaded -optl-Wl,--wrap=killpg
+  c-sources:
+      test/observe.c
   build-depends:
       aeson >=2.2
     , base >=4.20 && <5
