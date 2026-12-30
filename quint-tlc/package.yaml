@@ -20,4 +20,5 @@ tests:
     main: Main.hs
     source-dirs: [test, src]
     other-modules: [Verification.Quint.Process, Verification.Quint.Typecheck]
-    ghc-options: -threaded
+    c-sources: test/observe.c
+    ghc-options: -threaded -optl-Wl,--wrap=killpg

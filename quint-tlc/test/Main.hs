@@ -3,10 +3,11 @@ module Main (main) where
 import Verification.Quint.Process
 import Verification.Quint.Typecheck
 import Control.Concurrent (threadDelay)
-import Control.Exception (IOException, displayException, try)
+import Control.Exception (IOException, bracket, displayException, try)
 import Control.Monad (unless, void)
 import qualified Data.ByteString.Char8 as BS
 import Data.List (isInfixOf)
+import Foreign.C.Types (CInt(..))
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
@@ -16,6 +17,7 @@ import System.Timeout (timeout)
 
 main :: IO ()
 main = withSystemTempDirectory "quint-process-test" $ \work -> do
+  orderTests work
   typecheckTests work
   let child = "(sleep 2; touch escaped) & "
   (code, out) <- runLogged work Nothing 5 "sh" ["-c", child ++ "echo failed >&2; exit 3"]
@@ -30,6 +32,36 @@ main = withSystemTempDirectory "quint-process-test" $ \work -> do
   unless (not escaped) $ fail "a descendant survived cleanup"
   leaked <- doesFileExist (work </> "cancel-leak")
   unless (not leaked) $ fail "a typecheck descendant survived cancellation"
+
+foreign import ccall unsafe "observe_start" observeStart :: IO ()
+foreign import ccall unsafe "observe_finish" observeFinish :: IO CInt
+
+-- A stop must see an exited (1) or live (0) direct child, never ECHILD
+-- (-1). At return the same PID must already have been reaped.
+orderTests :: FilePath -> IO ()
+orderTests work = do
+  let run seconds body = runLogged work Nothing seconds "sh" ["-c", body]
+      observe label expected action = void $ bracket observeStart
+        (\_ -> do
+          state <- observeFinish
+          unless (state == expected) $
+            fail (label ++ ": expected child state " ++ show expected ++ ", got " ++ show state))
+        (const action)
+  observe "success" 1 $ run 4 "exit 0" >>= \(code, _) ->
+    unless (code == ExitSuccess) $ fail "expected success"
+  observe "inherited log writer" 1 $ run 4 "sleep 0.2 & exit 0" >>= \(code, _) ->
+    unless (code == ExitSuccess) $ fail "expected leader exit"
+  observe "nonzero" 1 $ run 4 "echo failure >&2; exit 17" >>= \(code, out) ->
+    unless (code == ExitFailure 17 && BS.unpack out == "failure\n") $ fail "expected exit 17"
+  observe "deadline" 0 $ do
+    result <- try (run 1 "exec sleep 1.6")
+    case result of
+      Left err | "timed out" `isInfixOf` displayException (err :: IOException) -> pure ()
+      _ -> fail "expected deadline"
+  observe "cancellation" 0 $ do
+    result <- timeout 300000 (run 4 "exec sleep 1")
+    unless (result == Nothing) $ fail "expected cancellation"
+  putStrLn "PASS leader waitable at stop and reaped on return for exit, failure, timeout and cancellation"
 
 -- Exercise the private command boundary without replacing the public
 -- digest check or requiring release downloads in the fast test suite.

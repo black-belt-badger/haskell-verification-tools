@@ -9,7 +9,10 @@ the IR, select invariants and decide whether results match their expectations.
 Use Linux x86-64, Stack 3.11.1, GHC 9.10.3, GNU sha256sum and curl on a
 cold cache. Compilation and TLC additionally need Java 21 and GNU tar with
 gzip. The consuming executable needs the threaded RTS for bounded
-subprocess waits (set `ghc-options: -threaded`). Allow space in the system
+subprocess waits (set `ghc-options: -threaded`). The runner needs Linux
+`pidfd_open` support (kernel 5.3 or later and the glibc `sys/pidfd.h`
+header, available on Ubuntu 24.04). It observes exit without reaping the
+leader, signals the owned group, then reaps the leader. Allow space in the system
 temporary directory for extracted tools and traces; TMPDIR can point elsewhere.
 
 Add the following to the verification project's stack.yaml, substituting
