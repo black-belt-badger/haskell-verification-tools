@@ -6,7 +6,7 @@ module Verification.Process.Interactive
   ) where
 
 import Control.Concurrent (rtsSupportsBoundThreads, threadWaitRead)
-import Control.Concurrent.Async (async, concurrently, wait, waitBoth, withAsync)
+import Control.Concurrent.Async (async, concurrently, waitBoth, waitCatch, withAsync)
 import Control.Exception
 import Control.Monad (unless, void, when)
 import qualified Data.ByteString as BS
@@ -61,17 +61,21 @@ withChild micros spec interactWith = do
             timed <- restore (timeout micros (waitBoth leader worker))
             maybe (throwIO (ChildTimeout micros)) (pure . snd) timed
     -- Never signal a recycled group ID. Reap only after the last signal.
-    -- Attempt every finalizer, giving the original failure precedence.
-    cleanup <- mapM (try @SomeException) (killGroup pid : map hClose handles)
-    status <- try @SomeException $ do
-      -- Leave a waiter responsible for reaping even if cancellation arrives
-      -- during cleanup or the kernel delays exit beyond the cleanup budget.
+    cleanup <- try @SomeException $ do
+      stopped <- try @SomeException (killGroup pid)
       reaper <- async (waitForProcess child)
-      code <- timeout 5000000 (wait reaper)
-      maybe (fail "withChild could not reap the child within 5 seconds") pure code
+      readers <- mapM (try @SomeException . hClose) [output, err]
+      -- Success already closed stdin. On failure a callback may have left
+      -- buffered bytes behind a full pipe. If the stop failed, flushing can
+      -- take as long as the peer lives. Bound only our wait on both workers.
+      closer <- case result of
+        Right _ -> pure Nothing
+        Left _ -> Just <$> async (hClose input)
+      status <- timeout 5000000 (mapM_ waitCatch closer >> waitCatch reaper)
+      mapM_ (either throwIO pure) (stopped : readers)
+      maybe (fail "withChild could not reap the child within 5 seconds") (either throwIO pure) status
     value <- either throwIO pure result
-    mapM_ (either throwIO pure) cleanup
-    code <- either throwIO pure status
+    code <- either throwIO pure cleanup
     pure (code, value)
 
 -- Observe exit without reaping. A descendant may still hold the write ends

@@ -2,17 +2,20 @@
 {-# LANGUAGE TypeApplications #-}
 module Main where
 
-import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, yield)
+import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
 import Control.Concurrent.Async
 import Control.Exception
-import Control.Monad (unless, void)
+import Control.Monad (unless, void, when)
 import qualified Data.ByteString.Char8 as B
+import Foreign.C.Types (CInt(..))
+import GHC.Clock (getMonotonicTimeNSec)
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, getExecutablePath)
 import System.Exit (ExitCode(..), exitWith)
 import System.IO
 import System.IO.Error (isDoesNotExistError, isResourceVanishedError)
 import System.Posix.Process (getParentProcessID, getProcessID)
+import System.Posix.Types (CPid(..))
 import System.Process
 import System.Timeout (timeout)
 import Verification.Process.Interactive
@@ -42,6 +45,11 @@ main = do
       B.hPut stderr "reader closed\n"
       exitWith (ExitFailure 23)
     ["no-reader"] -> hClose stdin >> B.hPutStrLn stderr "closed" >> block
+    ["full-pipe"] -> do
+      pid <- getProcessID
+      capacity <- inputCapacity
+      putStrLn (show pid ++ " " ++ show capacity)
+      threadDelay 6500000
     ["reject"] -> do
       hClose stdin
       B.hPutStrLn stderr "closed"
@@ -79,6 +87,56 @@ closed pipes = mapM_ (\h -> hIsClosed h >>= check "leaked handle")
 
 data Original = Original deriving (Show, Eq)
 instance Exception Original
+
+foreign import ccall unsafe "input_capacity" inputCapacity :: IO CInt
+foreign import ccall unsafe "deny_stop" denyStop :: CInt -> CPid -> IO ()
+foreign import ccall unsafe "peer_state" peerState :: CPid -> IO CInt
+
+-- #27 used two equal-lived peers to isolate a blocked stdin flush from
+-- the five-second wait for exit. Neither peer reads any input.
+fullPipe :: CreateProcess -> Bool -> Bool -> IO ()
+fullPipe peer deny buffered = do
+  ready <- newEmptyMVar
+  let slot = if buffered then 1 else 0
+      label = "full pipe, denied=" ++ show deny ++ ", buffered=" ++ show buffered
+      run = withChild 3000000 peer $ \p -> do
+        [pidText, sizeText] <- words <$> hGetLine (childOutput p)
+        let pid = read pidText
+            capacity = read sizeText
+            input = childInput p
+        check "pipe capacity" (capacity > 0)
+        B.hPut input (B.replicate capacity 'A')
+        when buffered $ do
+          hSetBuffering input (BlockBuffering (Just 1024))
+          hPutStr input (replicate 10 'A')
+        when deny (denyStop slot pid)
+        start <- getMonotonicTimeNSec
+        putMVar ready (pid, p, start)
+        throwIO Original :: IO ()
+      awaitReap pid = do
+        state <- peerState pid
+        unless (state == -1) (threadDelay 20000 >> awaitReap pid)
+      timedRun = do
+        outcome <- try @Original run
+        end <- getMonotonicTimeNSec
+        pure (outcome, end)
+      observe worker = do
+        (pid, p, start) <- takeMVar ready
+        threadDelay 500000
+        readers <- mapM hIsClosed [childOutput p, childError p]
+        (outcome, end) <- wait worker
+        let elapsed = (end - start) `div` 1000000
+        state <- peerState pid
+        B.putStrLn $ B.pack (label ++ ", readers closed at 500ms=" ++ show readers ++
+                            ", returned in " ++ show elapsed ++ "ms, peer state=" ++ show state)
+        equal "original callback exception" (Left Original) outcome
+        awaitReap pid
+        closed p
+        equal "prompt output cleanup" [True,True] readers
+        equal "peer state at return" (if deny then 0 else -1) state
+        check "bounded cleanup" (elapsed < 6000)
+  let probe = withAsync timedRun observe `finally` denyStop slot 0
+  timeout 10000000 probe >>= equal (label ++ " timed out") (Just ())
 
 tests :: (String -> CreateProcess) -> IO ()
 tests child = do
@@ -140,6 +198,11 @@ tests child = do
     throwIO Original
   equal "exception precedence" (Left Original) (failed :: Either Original (ExitCode, ()))
   takeMVar saved >>= closed
+
+  fullPipe (child "full-pipe") False True
+  concurrently_ (fullPipe (child "full-pipe") True False)
+                (fullPipe (child "full-pipe") True True)
+  putStrLn "PASS full-pipe cleanup, original exception and eventual reap"
 
   putStrLn "launch failure, invalid deadline, blocked read, blocked write and exit timeout"
   launch <- try $ withChild 1000000 (proc "/nonexistent-interactive-process/missing" []) (const (pure ()))
