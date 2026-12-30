@@ -1,9 +1,11 @@
 module Verification.Quint
   ( Model, modelWorkspace, compilerEndpoint, withCompiledModel
   , Check(..), Result(..), Coverage(..), runCheck
+  , TypecheckResult(..), typecheckModel
   ) where
 
 import Verification.Quint.Process (requireSuccess, runLogged)
+import Verification.Quint.Typecheck (TypecheckResult(..), runTypecheck)
 import Control.Exception (bracket)
 import Control.Monad (unless, void)
 import qualified Data.ByteString.Char8 as BS
@@ -83,25 +85,40 @@ withEndpoint use = bracket (socket AF_INET Datagram defaultProtocol) close $ \le
   port <- choose
   use ("localhost:" ++ show port)
 
+withWorkspace :: (FilePath -> FilePath -> IO a) -> IO a
+withWorkspace action = do
+  override <- lookupEnv "QUINT_TOOLS_DIR"
+  cache <- maybe (getXdgDirectory XdgCache "quint-tlc") makeAbsolute override
+  createDirectoryIfMissing True cache
+  withSystemTempDirectory "quint-tlc" (action cache)
+
+quintExecutable :: FilePath -> FilePath -> IO FilePath
+quintExecutable work cache = do
+  quint <- asset work cache "quint-linux-amd64"
+    "https://github.com/quint-co/quint/releases/download/v0.35.1/quint-linux-amd64"
+    "f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5"
+  setFileMode quint 0o700
+  pure quint
+
+-- | Typecheck from the caller's directory. No JVM or compiler session.
+typecheckModel :: FilePath -> IO TypecheckResult
+typecheckModel source = withWorkspace $ \cache work -> do
+  quint <- quintExecutable work cache
+  runTypecheck work quint 120 source
+
 -- The callback owns the lifetime of the compiled TLA module and its tools.
 withCompiledModel :: FilePath -> (Model -> IO a) -> IO a
 withCompiledModel source action = do
   model <- canonicalizePath source
-  override <- lookupEnv "QUINT_TOOLS_DIR"
-  cache <- maybe (getXdgDirectory XdgCache "quint-tlc") makeAbsolute override
-  createDirectoryIfMissing True cache
-  withSystemTempDirectory "quint-tlc" $ \work -> do
+  withWorkspace $ \cache work -> do
     version <- requireSuccess work Nothing 15 "java" ["--version"]
     case words (BS.unpack version) of
       (_ : v : _) | takeWhile (/= '.') v == "21" -> pure ()
       _ -> ioError . userError $ "Expected Java 21, found: " ++ BS.unpack version
-    quint <- asset work cache "quint-linux-amd64"
-      "https://github.com/quint-co/quint/releases/download/v0.35.1/quint-linux-amd64"
-      "f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5"
+    quint <- quintExecutable work cache
     bundle <- asset work cache "apalache.tgz"
       "https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz"
       "8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2"
-    setFileMode quint 0o700
     let dist = work </> "apalache-dist-0.62.4"
         jar = dist </> "apalache/lib/apalache.jar"
         tla = work </> takeBaseName model <.> "tla"

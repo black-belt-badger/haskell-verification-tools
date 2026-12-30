@@ -7,8 +7,8 @@ multiple projects need the same verification machinery.
 
 ## Packages
 
-[quint-tlc](quint-tlc/README.md) compiles Quint models and runs TLC
-checks. It includes process tests for timeouts and cleanup.
+[quint-tlc](quint-tlc/README.md) returns [typechecked Quint JSON](quint-tlc/README.md#standalone-typechecking)
+without Java, Node or TLC. It also compiles Quint models and runs TLC checks.
 
 Run `stack --lock-file error-on-write test` from this checkout to build the
 library and exercise process diagnostics, timeouts and descendant cleanup.

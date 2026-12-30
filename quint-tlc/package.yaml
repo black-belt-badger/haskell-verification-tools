@@ -1,7 +1,8 @@
 name: quint-tlc
 version: 0.1.0.0
-synopsis: Tools-only Quint compilation and TLC execution
+synopsis: Tools-only Quint typechecking, compilation and TLC execution
 dependencies:
+  - aeson >= 2.2
   - base >= 4.20 && < 5
   - bytestring
   - directory
@@ -18,5 +19,5 @@ tests:
   process-tests:
     main: Main.hs
     source-dirs: [test, src]
-    other-modules: [Verification.Quint.Process]
+    other-modules: [Verification.Quint.Process, Verification.Quint.Typecheck]
     ghc-options: -threaded

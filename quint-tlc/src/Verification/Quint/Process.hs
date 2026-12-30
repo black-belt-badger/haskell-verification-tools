@@ -1,4 +1,4 @@
-module Verification.Quint.Process (runLogged, requireSuccess) where
+module Verification.Quint.Process (runLogged, runLoggedIn, requireSuccess) where
 
 import Control.Exception (bracket, finally, mask)
 import Control.Monad (unless, void)
@@ -15,10 +15,16 @@ import System.Timeout (timeout)
 -- Each invocation owns its process group, including Quint's Java subprocess.
 runLogged :: FilePath -> Maybe [(String, String)] -> Int -> FilePath -> [String]
           -> IO (ExitCode, BS.ByteString)
-runLogged work environment seconds command args =
+runLogged work = runLoggedIn work (Just work)
+
+-- A relative model path must retain its meaning without putting logs
+-- or generated files in the caller's source directory.
+runLoggedIn :: FilePath -> Maybe FilePath -> Maybe [(String, String)] -> Int -> FilePath -> [String]
+            -> IO (ExitCode, BS.ByteString)
+runLoggedIn work directory environment seconds command args =
   withTempFile work "command.log" $ \path output -> do
     let spec = (proc command args)
-          { cwd = Just work, env = environment, std_in = NoStream
+          { cwd = directory, env = environment, std_in = NoStream
           , std_out = UseHandle output, std_err = UseHandle output
           , create_group = True }
     status <- mask $ \restore -> bracket

@@ -6,7 +6,7 @@ cabal-version: 1.12
 
 name:           quint-tlc
 version:        0.1.0.0
-synopsis:       Tools-only Quint compilation and TLC execution
+synopsis:       Tools-only Quint typechecking, compilation and TLC execution
 build-type:     Simple
 
 library
@@ -14,12 +14,14 @@ library
       Verification.Quint
   other-modules:
       Verification.Quint.Process
+      Verification.Quint.Typecheck
       Paths_quint_tlc
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat
   build-depends:
-      base >=4.20 && <5
+      aeson >=2.2
+    , base >=4.20 && <5
     , bytestring
     , directory
     , filepath
@@ -34,12 +36,14 @@ test-suite process-tests
   main-is: Main.hs
   other-modules:
       Verification.Quint.Process
+      Verification.Quint.Typecheck
   hs-source-dirs:
       test
       src
   ghc-options: -Wall -Wcompat -threaded
   build-depends:
-      base >=4.20 && <5
+      aeson >=2.2
+    , base >=4.20 && <5
     , bytestring
     , directory
     , filepath
