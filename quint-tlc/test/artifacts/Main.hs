@@ -1,17 +1,19 @@
 module Main (main) where
 
 import Control.Exception (displayException)
-import Control.Monad (forM_, unless)
-import Data.List (isInfixOf)
+import Control.Monad (forM, forM_, unless)
+import qualified Data.ByteString.Char8 as BS
+import Data.List (isInfixOf, sort)
 import System.Directory (createDirectory, listDirectory)
 import System.Environment (setEnv)
+import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO (readFile')
-import System.IO.Error (tryIOError)
+import System.IO.Error (isPermissionError, tryIOError)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Timeout (timeout)
-import Verification.Quint (withCompiledModel)
+import Verification.Quint (Check(..), Model, Result(..), modelWorkspace, runCheck, withCompiledModel)
 
 script :: FilePath -> [String] -> IO ()
 script path body = do
@@ -42,7 +44,7 @@ main = withSystemTempDirectory "quint-artifacts" $ \root -> do
     , "esac"
     ]
   let complete = "echo fixture > \"$target\""
-      run label extract compile expected fragments = do
+      prepare extract compile = do
         writeFile events ""
         script (bin </> "tar")
           [ "echo extract >> \"$EVENTS\""
@@ -58,6 +60,8 @@ main = withSystemTempDirectory "quint-artifacts" $ \root -> do
           , "target=\"${4#--out=}\""
           , compile
           ]
+      run label extract compile expected fragments = do
+        prepare extract compile
         result <- timeout 5000000 . tryIOError $
           withCompiledModel model $ \_ -> appendFile events "callback\n"
         observed <- lines <$> readFile' events
@@ -91,3 +95,45 @@ main = withSystemTempDirectory "quint-artifacts" $ \root -> do
              , complete
              ])
     complete ["extract"] ["tar -xzf", "extractor-output", "apalache.jar", "workspace"]
+  prepare complete complete
+  withCompiledModel model (traceTests (bin </> "java"))
+  remaining <- listDirectory temp
+  unless (null remaining) $ fail "trace tests leaked a workspace"
+
+-- #27 used a local TLC stand-in that wrote a diagnostic and exited 12.
+-- The runner transports regular-file bytes. Only the consumer interprets them.
+traceTests :: FilePath -> Model -> IO ()
+traceTests java model = do
+  let diagnostic = "Error: diagnostic\n\255\0"
+      raw = " {\"level\":2}\n"
+      violation = ExitFailure 12
+      cases =
+        [ ("absent", ":", violation, Right Nothing)
+        , ("absent on success", ":", ExitSuccess, Right Nothing)
+        , ("raw bytes", "printf ' {\"level\":2}\\n' > trace.json", violation, Right (Just raw))
+        , ("empty file", ": > trace.json", violation, Right (Just ""))
+        , ("malformed JSON", "printf '{' > trace.json", violation, Right (Just "{"))
+        , ("directory", "/usr/bin/mkdir trace.json", violation, Left "regular")
+        , ("FIFO", "/usr/bin/mkfifo trace.json", violation, Left "regular")
+        , ("symlink", "/usr/bin/ln -s check.cfg trace.json", violation, Left "regular")
+        , ("loop", "/usr/bin/ln -s trace.json trace.json", violation, Left "regular")
+        , ("dangling link on success", "/usr/bin/ln -s missing trace.json", ExitSuccess, Left "regular")
+        , ("denied read", "echo trace > trace.json\n/usr/bin/chmod 000 trace.json", violation, Left "denied")
+        ]
+  initial <- listDirectory (modelWorkspace model)
+  failures <- forM cases $ \(label, body, code, expected) -> do
+    script java ["printf 'Error: diagnostic\\n\\377\\000' >&2", body,
+                 if code == ExitSuccess then "exit 0" else "exit 12"]
+    result <- timeout 5000000 . tryIOError $ runCheck model (Check "I" "S" ["ok"] [])
+    remaining <- listDirectory (modelWorkspace model)
+    unless (sort remaining == sort initial) $ fail (label ++ " leaked a check directory")
+    let ok = case (expected, result) of
+          (Right bytes, Just (Right actual)) ->
+            actual == Result code (BS.pack diagnostic) Nothing (BS.pack <$> bytes)
+          (Left reason, Just (Left err)) ->
+            all (`isInfixOf` displayException err) ["trace.json", show code, diagnostic] &&
+              (if reason == "denied" then isPermissionError err else isInfixOf reason (displayException err))
+          _ -> False
+    if ok then putStrLn ("PASS TLC trace " ++ label) >> pure []
+          else pure [label ++ " got " ++ show result]
+  unless (null (concat failures)) $ fail (unlines (concat failures))

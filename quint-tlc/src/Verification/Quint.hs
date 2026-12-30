@@ -17,7 +17,8 @@ import System.Exit (ExitCode)
 import System.FilePath
 import System.IO (IOMode(ReadMode), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
-import System.IO.Error (isAlreadyInUseError, isDoesNotExistError, tryIOError)
+import System.IO.Error (ioeGetLocation, ioeSetFileName, ioeSetLocation, isAlreadyInUseError,
+                        isDoesNotExistError, modifyIOError, tryIOError)
 import System.Posix.Files (getFileStatus, getSymbolicLinkStatus, isRegularFile, setFileMode)
 import Text.Read (readMaybe)
 
@@ -180,6 +181,19 @@ runCheck model check = withTempDirectory (modelWorkspace model) "tlc" $ \work ->
   (code, output) <- runLogged work Nothing 90 "java" $
     ["-XX:+UseParallelGC", "-Xmx512m", "-Djava.io.tmpdir=" ++ work, "-cp", jarPath model, "tlc2.TLC"] ++
     tlcFlags check ++ ["-config", cfg, "-dumpTrace", "json", trace, tlaPath model]
-  exists <- doesFileExist trace
-  contents <- if exists then Just <$> BS.readFile trace else pure Nothing
+  let context err = ioeSetLocation err $
+        "TLC trace (" ++ show code ++ ")\n" ++ BS.unpack output ++ "\n" ++ ioeGetLocation err
+  contents <- modifyIOError context (readTrace trace)
   pure (Result code output (readCoverage output) contents)
+
+-- Only absence at inspection counts as a missing trace. Once a regular
+-- file has been observed, even its disappearance is a read failure.
+readTrace :: FilePath -> IO (Maybe BS.ByteString)
+readTrace path = do
+  entry <- tryIOError (getSymbolicLinkStatus path)
+  case entry of
+    Left err | isDoesNotExistError err -> pure Nothing
+             | otherwise -> ioError err
+    Right status
+      | isRegularFile status -> Just <$> BS.readFile path
+      | otherwise -> ioError (ioeSetFileName (userError "expected regular TLC trace file") path)
