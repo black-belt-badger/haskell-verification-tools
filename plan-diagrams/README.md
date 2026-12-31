@@ -204,6 +204,38 @@ repository. [Private Pages availability](https://docs.github.com/en/pages/gettin
 The [offline Pages fixture](../checks/diagram-pages/README.md) exercises
 packaging and audience boundaries without deploying its private data.
 
+## Compose pinned C4 project scenarios
+
+The project owner's C4 catalog pins library dependency views and pairs
+each executable dependency view with its own published `c4-dynamic`
+view, run and track. Use the same member fields as dependency
+composition. Both scenario inputs must identify the same repository and
+source revision. Capture the run against the exact executable build
+and put that versioned dependency view's `evidenceSha256` in the
+transcript as `buildEvidenceSha256`. The build producer supplies this
+identity from the build that the test actually runs.
+
+```sh
+plan-diagrams compose-c4 tools/c4-project.json "$artifacts" "$assets" "$stage/c4"
+plan-diagrams compose-c4 --write . tools/c4-project.json "$artifacts" "$assets"
+plan-diagrams compose-c4 --check . tools/c4-project.json "$artifacts" "$assets"
+```
+
+Composition checks both manifests and evidence digests, the run and
+track, and the transcript's build digest. It re-renders the pinned
+dynamic source and verifies its render manifest digest. Each scenario
+keeps its own runtime evidence and SVG. Skipped runs retain their
+omission evidence. The index links only exact library build identities
+from each executable's resolved dependency graph and reports stale or
+ambiguous library matches for the catalogued components.
+
+Versioned composition owns `derived/project/c4`. Its `index.md`
+links the per-run artifacts and pinned library views. The project keeps
+runtime evidence scoped to each test run. Deployment and system-context
+views need their own evidence. The
+[bounded Hekate fixture](../checks/c4-project/README.md) shows separate
+CLI and TUI runs, including an independently advanced library pin.
+
 From a checkout with the Stack dependencies available, run the
 [offline Hekate fixture](../checks/plan-diagrams/README.md).
 

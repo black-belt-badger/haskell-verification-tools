@@ -16,6 +16,7 @@ executable plan-diagrams
   other-modules:
       Build
       C4
+      C4Project
       ComposeDeployment
       Composition
       ImageJoins

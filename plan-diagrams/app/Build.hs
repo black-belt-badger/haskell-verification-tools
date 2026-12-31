@@ -153,10 +153,15 @@ buildViews root recipe revision assets destination command args projectView = do
               renderSvg assetDir raw rendered
               removePathForcibly raw
             else renameDirectory raw rendered
+          renderPin <- if versioned && present && source == "c4-dynamic.puml"
+            then do
+              renderBytes <- B.readFile (rendered </> "render.json")
+              pure ["renderSha256" .= show (sha256 renderBytes)]
+            else pure []
           pure (object (["name" .= name, "kind" .= takeBaseName source,
                          "evidence" .= (name </> "evidence.json"),
                          "render" .= if present then Just (name </> "render.json") else Nothing] ++
-                        ["evidenceSha256" .= show (sha256 evidenceBytes) | versioned]))
+                        ["evidenceSha256" .= show (sha256 evidenceBytes) | versioned] ++ renderPin))
         let provenance = if versioned
               then ["generatorVersion" .= showVersion Package.version, "recipeSha256" .= show (sha256 recipeBytes),
                     "sourceRevision" .= sourceRevision]

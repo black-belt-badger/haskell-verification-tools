@@ -38,7 +38,7 @@ c4View :: C4View -> String -> Maybe (FilePath, String) -> IO (Value, Maybe Strin
 c4View mode revision source = case source of
   Nothing -> pure (evidence [] [] [] [omission "no-runtime-evidence"], Nothing)
   Just (file, run) -> do
-    (Transcript _ _ _ scenario binding protocol outcome producer fingerprint _ recorded, _) <-
+    (Transcript _ _ _ scenario binding protocol outcome producer fingerprint _ recorded buildDigest, _) <-
       readTranscript file revision run `catchIOError` \_ -> fail "Missing, invalid or stale C4 transcript"
     let tracks = sortOn (\(Track label _) -> label) recorded
         selected = case mode of
@@ -77,7 +77,8 @@ c4View mode revision source = case source of
           | M.null processMap = "no-observed-processes"
           | otherwise = "no-observed-interactions"
         capture = ["run" .= run, "scenario" .= scenario, "binding" .= binding, "protocol" .= protocol,
-                   "outcome" .= outcome, "producer" .= producer, "sourceSha256" .= fingerprint]
+                   "outcome" .= outcome, "producer" .= producer, "sourceSha256" .= fingerprint] ++
+                  ["buildEvidenceSha256" .= digest | Just digest <- [buildDigest]]
         missing = [omission emptyReason | null participants] ++ omitted
         suffix = case mode of { Containers -> "containers"; Dynamic track -> track }
         statements = case mode of

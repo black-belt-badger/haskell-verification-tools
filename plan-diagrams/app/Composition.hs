@@ -1,9 +1,11 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Composition (compose, detailUrl, validRepository, segment) where
+module Composition (compose, detailUrl, validRepository, segment, Member(..), Key(..),
+                    Observation(..), PinnedView(..), validMember, readPinnedView, observe, observePinned,
+                    readInput, decode, digest, ensure) where
 
 import Control.Monad (unless)
-import Data.Aeson (FromJSON(..), ToJSON(..), Value, encode, object, withObject, (.:), (.=))
+import Data.Aeson (FromJSON(..), ToJSON(..), Value, encode, object, withObject, (.:), (.:?), (.=))
 import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (parseEither)
 import qualified Data.ByteString as B
@@ -30,7 +32,8 @@ data Member = Member
   , publicationRevision :: String, bundle :: String, manifestSha256 :: String, view :: String
   }
 data Manifest = Manifest Int (Maybe String) String String [ManifestView]
-data ManifestView = ManifestView String String FilePath String
+data ManifestView = ManifestView String String FilePath String (Maybe FilePath) (Maybe String)
+data PinnedView = PinnedView FilePath B.ByteString String (Maybe FilePath) (Maybe String) Value
 data Evidence = Evidence Int Context String [Node] [Edge]
 data Context = Context String String String String deriving (Eq, Ord)
 data Node = Node String String String String (Maybe String) (Maybe (M.Map String Bool)) Source
@@ -60,6 +63,7 @@ instance FromJSON Manifest where
 instance FromJSON ManifestView where
   parseJSON = withObject "published diagram view" $ \o ->
     ManifestView <$> o .: "name" <*> o .: "kind" <*> o .: "evidence" <*> (lower <$> o .: "evidenceSha256")
+      <*> o .:? "render" <*> (fmap lower <$> o .:? "renderSha256")
 
 instance FromJSON Evidence where
   parseJSON = withObject "Cabal dependency evidence" $ \o ->
@@ -139,24 +143,48 @@ validRepository namespace = case splitDirectories namespace of
   [owner, repo] -> all segment [owner,repo] && namespace == owner ++ "/" ++ repo
   _ -> False
 
-observe :: FilePath -> Member -> IO Observation
-observe artifacts member = do
+validMember :: Member -> Bool
+validMember member = all segment [name member,bundle member,view member] && validRepository (repository member) &&
+  hex 40 (sourceRevision member) && hex 40 (publicationRevision member) && hex 64 (manifestSha256 member)
+
+readPinnedView :: String -> FilePath -> Member -> IO PinnedView
+readPinnedView expectedKind artifacts member = do
   let directory = artifacts </> bundle member
       label = name member
       expectedEvidence = view member </> "evidence.json"
-      matches (ManifestView target _ _ _) = target == view member
+      matches (ManifestView target _ _ _ _ _) = target == view member
   ensureDirectory directory
   bytes <- readInput (256 * 1024) (directory </> "index.json")
   ensure (digest bytes == manifestSha256 member) ("Manifest pin mismatch for " ++ label)
   Manifest schema revision generator recipe views <- decode bytes
   ensure (schema == 1 && maybe True (== sourceRevision member) revision && hex 64 recipe)
     ("Invalid publication or source revision for " ++ label)
-  hash <- case filter matches views of
-    [ManifestView _ "dependencies" path evidenceHash] | path == expectedEvidence && hex 64 evidenceHash -> pure evidenceHash
-    _ -> die ("Expected one pinned dependency view for " ++ label)
+  (hash,renderPath,renderPin) <- case filter matches views of
+    [ManifestView _ kind path evidenceHash render renderHash]
+      | kind == expectedKind && path == expectedEvidence && hex 64 evidenceHash -> pure (evidenceHash,render,renderHash)
+    _ -> die ("Expected one pinned " ++ expectedKind ++ " view for " ++ label)
   ensureDirectory (directory </> view member)
   evidence <- readInput (2 * 1024 * 1024) (directory </> expectedEvidence)
   ensure (digest evidence == hash) ("Evidence digest mismatch for " ++ label)
+  let detailLink = case (expectedKind,renderPath) of
+        ("dependencies",_) -> detail member
+        ("c4-dynamic",Just _) -> base ++ "c4-dynamic.svg"
+        _ -> base ++ "evidence.json"
+      base = "https://github.com/" ++ repository member ++ "/blob/" ++ publicationRevision member ++
+        "/derived/repo/diagrams/" ++ view member ++ "/"
+      provenance = object ["name" .= label, "repository" .= repository member, "view" .= view member,
+        "sourceRevision" .= sourceRevision member, "publicationRevision" .= publicationRevision member,
+        "manifestSha256" .= manifestSha256 member, "evidenceSha256" .= hash,
+        "generatorVersion" .= generator, "recipeSha256" .= recipe, "detail" .= detailLink]
+  pure (PinnedView (directory </> view member) evidence hash renderPath renderPin provenance)
+
+observe :: FilePath -> Member -> IO Observation
+observe artifacts member = do
+  readPinnedView "dependencies" artifacts member >>= observePinned member
+
+observePinned :: Member -> PinnedView -> IO Observation
+observePinned member (PinnedView _ evidence _ _ _ provenance) = do
+  let label = name member
   Evidence evidenceSchema context@(Context config compiler abi platform) root nodes edges <- decode evidence
   ensure (evidenceSchema == 1 && all identifier [config,compiler,abi,platform])
     ("Invalid build context for " ++ label)
@@ -168,10 +196,6 @@ observe artifacts member = do
   relations <- traverse (\(Edge from to field) -> do
     ensure (elem field ["depends","exe-depends"]) ("Invalid edge field for " ++ label)
     (,,) <$> resolve from <*> resolve to <*> pure field) edges
-  let provenance = object ["name" .= label, "repository" .= repository member, "view" .= view member,
-        "sourceRevision" .= sourceRevision member, "publicationRevision" .= publicationRevision member,
-        "manifestSha256" .= manifestSha256 member, "evidenceSha256" .= hash,
-        "generatorVersion" .= generator, "recipeSha256" .= recipe, "detail" .= detail member]
   pure (Observation member provenance rootKey [(key, evidenceNode) | (_,key,evidenceNode) <- rows] relations)
 
 ensureDirectory :: FilePath -> IO ()
@@ -236,10 +260,8 @@ compose :: FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 compose catalog artifacts assets destination = do
   Catalog schema members <- readInput (256 * 1024) catalog >>= decode
   let names = map name members
-      valid member = all segment [name member,bundle member,view member] && validRepository (repository member) &&
-        hex 40 (sourceRevision member) && hex 40 (publicationRevision member) && hex 64 (manifestSha256 member)
   ensure (schema == 1 && not (null members) && length members <= 32 &&
-          S.size (S.fromList names) == length names && all valid members) "Invalid pinned composition catalog"
+          S.size (S.fromList names) == length names && all validMember members) "Invalid pinned composition catalog"
   views <- traverse (observe artifacts) (sortOn name members)
   let (index, diagram, targets) = overview views
       output = dropTrailingPathSeparator destination

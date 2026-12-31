@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "libraries": [
+    {
+      "name": "hekate-client",
+      "repository": "black-belt-badger/hekate",
+      "sourceRevision": "f5d91574049de275b1016fc0dad6134c081a8ef3",
+      "publicationRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bundle": "hekate",
+      "manifestSha256": "6c3f8dffb04b2280993c3122c9063aca7eb39957db2d8dbfa91d5c88173e0220",
+      "view": "client"
+    },
+    {
+      "name": "hekate-shared",
+      "repository": "black-belt-badger/hekate",
+      "sourceRevision": "f5d91574049de275b1016fc0dad6134c081a8ef3",
+      "publicationRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bundle": "hekate",
+      "manifestSha256": "6c3f8dffb04b2280993c3122c9063aca7eb39957db2d8dbfa91d5c88173e0220",
+      "view": "shared"
+    }
+  ],
+  "scenarios": [
+    {
+      "build": {
+        "name": "cli",
+        "repository": "diagram-fixture/cli",
+        "sourceRevision": "1111111111111111111111111111111111111111",
+        "publicationRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bundle": "cli",
+        "manifestSha256": "cb3943237f392e1aea8004dc2ad2b9dfadd93f70900cca829e120eca7435d153",
+        "view": "hekate-cli"
+      },
+      "runtime": {
+        "name": "cli-run",
+        "repository": "diagram-fixture/cli",
+        "sourceRevision": "1111111111111111111111111111111111111111",
+        "publicationRevision": "ffffffffffffffffffffffffffffffffffffffff",
+        "bundle": "cli-run",
+        "manifestSha256": "b731b821dd4a0cec120ff363fa70d819cfb52270b1f963bce80f484ba22bee54",
+        "view": "runtime"
+      },
+      "run": "cli-run",
+      "track": "relay"
+    },
+    {
+      "build": {
+        "name": "tui",
+        "repository": "diagram-fixture/tui",
+        "sourceRevision": "2222222222222222222222222222222222222222",
+        "publicationRevision": "cccccccccccccccccccccccccccccccccccccccc",
+        "bundle": "tui",
+        "manifestSha256": "2c8f467d629eb98ddbeca7a8b7e6d0025df6baf0cf2de1c974da3bf5785086ee",
+        "view": "hekate-tui"
+      },
+      "runtime": {
+        "name": "tui-run",
+        "repository": "diagram-fixture/tui",
+        "sourceRevision": "2222222222222222222222222222222222222222",
+        "publicationRevision": "ffffffffffffffffffffffffffffffffffffffff",
+        "bundle": "tui-run",
+        "manifestSha256": "903cd62d7168e753a794c8da814e2f9980cfdee20a82d322dcf92f2c193a26cf",
+        "view": "runtime"
+      },
+      "run": "tui-run",
+      "track": "relay"
+    }
+  ]
+}

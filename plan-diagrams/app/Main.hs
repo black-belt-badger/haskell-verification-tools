@@ -5,6 +5,7 @@ module Main (main) where
 
 import Build (ComponentInput(..), Destination(..), Input(..), buildViews)
 import C4 (c4Source, c4View)
+import C4Project (composeC4)
 import ComposeDeployment (composeDeployment)
 import Composition (compose)
 import Control.Exception (bracketOnError)
@@ -20,7 +21,7 @@ import ImageJoins (imageJoins)
 import KubernetesDeployment (kubernetesDeployment)
 import Modules (moduleView)
 import Pages (pages)
-import Publication (Publication(..), Scope(Project), withPublication)
+import Publication (Publication(..), Scope(Project, ProjectC4), withPublication)
 import System.Directory (canonicalizePath, createDirectory, makeAbsolute, removePathForcibly)
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -120,6 +121,11 @@ main = do
     ["compose", "--check", project, catalog, artifacts, assets] ->
       publishOverview CheckTree project catalog artifacts assets
     ["compose", catalog, artifacts, assets, destination] -> compose catalog artifacts assets destination
+    ["compose-c4", "--write", project, catalog, artifacts, assets] ->
+      publishC4 WriteTree project catalog artifacts assets
+    ["compose-c4", "--check", project, catalog, artifacts, assets] ->
+      publishC4 CheckTree project catalog artifacts assets
+    ["compose-c4", catalog, artifacts, assets, destination] -> composeC4 catalog artifacts assets destination
     "build":"--write":project:recipe:revision:assets:"--":command:arguments ->
       buildViews project recipe revision assets (Versioned WriteTree) command arguments projectView
     "build":"--check":project:recipe:revision:assets:"--":command:arguments ->
@@ -145,12 +151,19 @@ main = do
               "       plan-diagrams build (--write | --check) PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR -- COMMAND [ARG ...]\n" ++
               "       plan-diagrams compose CATALOG ARTIFACT_ROOT ASSET_DIR NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams compose (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR\n" ++
+              "       plan-diagrams compose-c4 CATALOG ARTIFACT_ROOT ASSET_DIR NEW_OUTPUT_DIR\n" ++
+              "       plan-diagrams compose-c4 (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR\n" ++
               "       plan-diagrams pages PROJECT_BUNDLE VISIBILITY_RECEIPT ASSET_DIR NEW_SITE_DIR")
 
 publishOverview :: Publication -> FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 publishOverview mode project catalog artifacts assets = do
   root <- canonicalizePath project
   withPublication Project mode root (compose catalog artifacts assets)
+
+publishC4 :: Publication -> FilePath -> FilePath -> FilePath -> FilePath -> IO ()
+publishC4 mode project catalog artifacts assets = do
+  root <- canonicalizePath project
+  withPublication ProjectC4 mode root (composeC4 catalog artifacts assets)
 
 projectView :: FilePath -> FilePath -> String -> Input -> FilePath -> IO ()
 projectView project captures revision input destination = case input of

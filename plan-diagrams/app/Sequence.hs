@@ -3,7 +3,7 @@
 module Sequence (Transcript(..), Track(..), Event(..), Observation(..), readTranscript, eventJSON, sequenceView) where
 
 import Control.Monad (foldM, unless)
-import Data.Aeson (FromJSON(..), Object, Value, object, withObject, (.:), (.=))
+import Data.Aeson (FromJSON(..), Object, Value, object, withObject, (.:), (.:?), (.=))
 import qualified Data.Aeson.Key as K
 import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (Parser, parseEither)
@@ -17,7 +17,7 @@ import System.FilePath.Posix (isRelative, splitDirectories)
 import System.IO (IOMode(ReadMode), withBinaryFile)
 import Verification.Cabal.JSON (uniqueJSON)
 
-data Transcript = Transcript Int String String String String String String String String [String] [Track]
+data Transcript = Transcript Int String String String String String String String String [String] [Track] (Maybe String)
 data Track = Track String [Event]
 data Event = Event String String Observation
 
@@ -34,10 +34,11 @@ fields o expected = unless (S.fromList (KM.keys o) == S.fromList expected) $
 
 instance FromJSON Transcript where
   parseJSON = withObject "observed transcript" $ \o -> do
-    fields o ["schema","revision","run","scenario","binding","protocol","outcome","producer","sourceSha256","participants","tracks"]
+    fields (KM.delete "buildEvidenceSha256" o)
+      ["schema","revision","run","scenario","binding","protocol","outcome","producer","sourceSha256","participants","tracks"]
     Transcript <$> o .: "schema" <*> o .: "revision" <*> o .: "run"
       <*> o .: "scenario" <*> o .: "binding" <*> o .: "protocol" <*> o .: "outcome"
-      <*> o .: "producer" <*> o .: "sourceSha256" <*> o .: "participants" <*> o .: "tracks"
+      <*> o .: "producer" <*> o .: "sourceSha256" <*> o .: "participants" <*> o .: "tracks" <*> o .:? "buildEvidenceSha256"
 
 instance FromJSON Track where
   parseJSON = withObject "ordered track" $ \o -> do
@@ -118,9 +119,9 @@ readTranscript file expectedRevision expectedRun = do
   pure (transcript, gaps)
 
 validateTranscript :: String -> String -> Transcript -> Either String [Value]
-validateTranscript expectedRevision expectedRun (Transcript schema revision run scenario binding protocol outcome producer sourceDigest people tracks) = do
+validateTranscript expectedRevision expectedRun (Transcript schema revision run scenario binding protocol outcome producer sourceDigest people tracks buildDigest) = do
   ensure (hex 40 revision && expectedRevision == revision && expectedRun == run) "Transcript revision or run does not match the requested capture"
-  ensure (schema == 1 && hex 64 sourceDigest && not (null producer) && isRelative producer &&
+  ensure (schema == 1 && hex 64 sourceDigest && maybe True (hex 64) buildDigest && not (null producer) && isRelative producer &&
           all (\part -> token part && part `notElem` [".",".."]) (splitDirectories producer) &&
           all token [run,scenario,binding,protocol]) "Invalid transcript metadata"
   ensure (unique people && all token people) "Invalid or repeated participant"
@@ -133,7 +134,7 @@ validateTranscript expectedRevision expectedRun (Transcript schema revision run 
   where hex n text = length text == n && all isHexDigit text
 
 project :: Transcript -> [Value] -> (Value, Maybe String)
-project (Transcript _ revision run scenario binding protocol outcome producer sourceDigest _ tracks) gaps =
+project (Transcript _ revision run scenario binding protocol outcome producer sourceDigest _ tracks _) gaps =
   let sorted = sortOn (\(Track name _) -> name) tracks
       allEvents = concat [events | Track _ events <- sorted]
       observed = S.toAscList (S.fromList (concat [from : target observation | Event _ from observation <- allEvents]))
