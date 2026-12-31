@@ -66,6 +66,17 @@ jobs:
           path: ${{ runner.temp }}/sequence-diagram-evidence
           if-no-files-found: error
           retention-days: 7
+      - name: Replay Stack and Cabal diagram builds offline
+        run: |
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          timeout -k 5s 240s ./checks/build-diagrams/replay.sh --local "$RUNNER_TEMP/diagram-assets" "$RUNNER_TEMP/build-diagram-evidence"
+      - name: Retain diagram build bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-diagram-evidence
+          path: ${{ runner.temp }}/build-diagram-evidence
+          if-no-files-found: error
+          retention-days: 7
       - name: Prepare pinned SEC/EDGAR and Ollama archive reviewers
         run: |
           mkdir "$RUNNER_TEMP/reviewers"

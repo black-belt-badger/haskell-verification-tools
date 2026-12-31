@@ -1,0 +1,9 @@
+cabal-version: 3.0
+name: probe
+version: 0.1.0.0
+build-type: Simple
+
+library
+  exposed-modules: Probe
+  build-depends: base >=4.20 && <4.21
+  default-language: Haskell2010
