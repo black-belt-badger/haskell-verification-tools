@@ -1,9 +1,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Build (Input(..), ComponentInput(..), buildViews) where
+module Build (Input(..), ComponentInput(..), Destination(..), buildViews) where
 
 import Control.Monad (forM, unless, when)
-import Data.Aeson (FromJSON(..), encode, object, withObject, (.:), (.=))
+import Data.Aeson (FromJSON(..), Value(..), encode, object, withObject, (.:), (.:?), (.=))
 import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (Parser, parseEither)
 import qualified Data.ByteString as B
@@ -11,6 +11,9 @@ import qualified Data.ByteString.Lazy as L
 import Data.Char (isHexDigit)
 import Data.List (sortOn)
 import qualified Data.Set as S
+import Data.Version (showVersion)
+import qualified Paths_plan_diagrams as Package
+import Publication (Publication, withPublication)
 import SequenceSyntax (token)
 import Svg (renderSvg)
 import System.Directory (canonicalizePath, createDirectory, doesFileExist, doesPathExist, pathIsSymbolicLink, removePathForcibly, renameDirectory)
@@ -22,19 +25,21 @@ import System.IO.Error (catchIOError, isDoesNotExistError)
 import System.IO.Temp (withTempDirectory)
 import System.Process (CreateProcess(..), proc, waitForProcess, withCreateProcess)
 import Verification.Cabal.JSON (uniqueJSON)
+import Verification.Cabal.Plan (sha256)
 
-data Recipe = Recipe Int [View]
+data Recipe = Recipe Int [View] (Maybe String)
 data View = View String Input
 data Input
   = Dependencies ComponentInput
   | Modules ComponentInput FilePath FilePath
   | Sequence FilePath String
 data ComponentInput = ComponentInput FilePath String String String
+data Destination = Fresh FilePath | Versioned Publication
 
 instance FromJSON Recipe where
   parseJSON = withObject "diagram build recipe" $ \o -> do
-    unless (KM.size o == 2) (fail "Expected schema and views")
-    Recipe <$> o .: "schema" <*> o .: "views"
+    unless (all (\key -> elem key ["schema","views","sourceRevision"]) (KM.keys o)) (fail "Unexpected recipe fields")
+    Recipe <$> o .: "schema" <*> o .: "views" <*> o .:? "sourceRevision"
 
 instance FromJSON View where
   parseJSON = withObject "diagram build view" $ \o -> do
@@ -60,55 +65,81 @@ sourceName (Dependencies _) = "dependencies.puml"
 sourceName (Modules _ _ _) = "modules.puml"
 sourceName (Sequence _ _) = "sequence.puml"
 
-buildViews :: FilePath -> FilePath -> String -> FilePath -> FilePath -> String -> [String]
+buildViews :: FilePath -> FilePath -> String -> FilePath -> Destination -> String -> [String]
            -> (FilePath -> FilePath -> String -> Input -> FilePath -> IO ()) -> IO ()
 buildViews root recipe revision assets destination command args projectView = do
   unless (length revision == 40 && all isHexDigit revision) (die "Expected a full checkout Git revision")
   bytes <- withBinaryFile recipe ReadMode $ \handle -> B.hGet handle (256 * 1024 + 1)
   unless (B.length bytes <= 256 * 1024) (die "Build recipe exceeds 256 KiB")
-  Recipe schema views <- either die pure (uniqueJSON bytes >>= parseEither parseJSON)
+  Recipe schema views sourceRevision <- either die pure (uniqueJSON bytes >>= parseEither parseJSON)
   let names = [name | View name _ <- views]
+      reserved = case destination of
+        Versioned _ -> ["index.json","README.md"]
+        Fresh _ -> ["index.json"]
       relative path = not (null path) && isRelative path &&
                       all (\part -> part /= "." && part /= "..") (splitDirectories path)
-  unless (schema == 1 && all (\name -> token name && notElem '/' name && name /= "index.json") names &&
+  unless (schema == 1 && maybe True (== revision) sourceRevision &&
+          all (\name -> token name && notElem '/' name && notElem name reserved) names &&
           length names == S.size (S.fromList names) &&
           and [all relative (inputFiles input) | View _ input <- views])
-    (die "Invalid schema, view name or capture path in build recipe")
+    (die "Invalid schema, source pin, view name or capture path in build recipe")
   project <- canonicalizePath root
   assetDir <- canonicalizePath assets
-  let target = dropTrailingPathSeparator destination
-  parent <- canonicalizePath (takeDirectory target)
-  let output = parent </> takeFileName target
-  requireFresh output
-  environment <- getEnvironment
-  withTempDirectory parent ".diagram-build" $ \work -> do
-    let captures = work </> "captures"
-        bundle = work </> "bundle"
-        captureVariable = "PLAN_DIAGRAMS_CAPTURE_DIR"
-        buildEnvironment = (captureVariable, captures) : filter ((/= captureVariable) . fst) environment
-    createDirectory captures
-    status <- withCreateProcess (proc command args) {cwd = Just project, env = Just buildEnvironment} $
-      \_ _ _ handle -> waitForProcess handle
-    unless (status == ExitSuccess) (exitWith status)
-    createDirectory bundle
-    entries <- forM (sortOn (\(View name _) -> name) views) $ \(View name input) -> do
-      let raw = work </> "view"
-          rendered = bundle </> name
-          source = sourceName input
-      projectView project captures revision input raw
-      present <- doesFileExist (raw </> source)
-      if present
-        then do
-          renderSvg assetDir raw rendered
-          removePathForcibly raw
-        else renameDirectory raw rendered
-      pure (object ["name" .= name, "kind" .= takeBaseName source,
-                    "evidence" .= (name </> "evidence.json"),
-                    "render" .= if present then Just (name </> "render.json") else Nothing])
-    L.writeFile (bundle </> "index.json") (encode (object
-      ["schema" .= (1 :: Int), "checkoutRevision" .= revision, "views" .= entries]) <> "\n")
-    requireFresh output
-    renameDirectory bundle output
+  let generate = stageViews project assetDir
+  case destination of
+    Versioned mode -> withPublication mode project (generate True sourceRevision bytes views)
+    Fresh requested -> do
+      let target = dropTrailingPathSeparator requested
+      parent <- canonicalizePath (takeDirectory target)
+      let output = parent </> takeFileName target
+      requireFresh output
+      generate False sourceRevision bytes views output
+  where
+    stageViews project assetDir versioned sourceRevision recipeBytes views output = do
+      environment <- getEnvironment
+      withTempDirectory (takeDirectory output) ".diagram-build" $ \work -> do
+        let captures = work </> "captures"
+            bundle = work </> "bundle"
+            captureVariable = "PLAN_DIAGRAMS_CAPTURE_DIR"
+            buildEnvironment = (captureVariable, captures) : filter ((/= captureVariable) . fst) environment
+        createDirectory captures
+        status <- withCreateProcess (proc command args) {cwd = Just project, env = Just buildEnvironment} $
+          \_ _ _ handle -> waitForProcess handle
+        unless (status == ExitSuccess) (exitWith status)
+        createDirectory bundle
+        entries <- forM (sortOn (\(View name _) -> name) views) $ \(View name input) -> do
+          let raw = work </> "view"
+              rendered = bundle </> name
+              source = sourceName input
+              evidence = raw </> "evidence.json"
+          projectView project captures revision input raw
+          when versioned (removeCheckoutRevision evidence)
+          evidenceBytes <- B.readFile evidence
+          present <- doesFileExist (raw </> source)
+          if present
+            then do
+              renderSvg assetDir raw rendered
+              removePathForcibly raw
+            else renameDirectory raw rendered
+          pure (object (["name" .= name, "kind" .= takeBaseName source,
+                         "evidence" .= (name </> "evidence.json"),
+                         "render" .= if present then Just (name </> "render.json") else Nothing] ++
+                        ["evidenceSha256" .= show (sha256 evidenceBytes) | versioned]))
+        let provenance = if versioned
+              then ["generatorVersion" .= showVersion Package.version, "recipeSha256" .= show (sha256 recipeBytes),
+                    "sourceRevision" .= sourceRevision]
+              else ["checkoutRevision" .= revision]
+        L.writeFile (bundle </> "index.json") (encode (object
+          (["schema" .= (1 :: Int), "views" .= entries] ++ provenance)) <> "\n")
+        requireFresh output
+        renameDirectory bundle output
+
+removeCheckoutRevision :: FilePath -> IO ()
+removeCheckoutRevision path = do
+  bytes <- B.readFile path
+  case uniqueJSON bytes of
+    Right (Object fields) -> L.writeFile path (encode (Object (KM.delete "checkoutRevision" fields)) <> "\n")
+    _ -> die "Expected object evidence for versioned publication"
 
 requireFresh :: FilePath -> IO ()
 requireFresh path = do

@@ -3,7 +3,7 @@
 
 module Main (main) where
 
-import Build (ComponentInput(..), Input(..), buildViews)
+import Build (ComponentInput(..), Destination(..), Input(..), buildViews)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
 import Data.Aeson (Value, encode, object, (.=))
@@ -14,6 +14,7 @@ import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Modules (moduleView)
+import Publication (Publication(..))
 import System.Directory (createDirectory, makeAbsolute, removePathForcibly)
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -106,8 +107,12 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
+    "build":"--write":project:recipe:revision:assets:"--":command:arguments ->
+      buildViews project recipe revision assets (Versioned WriteTree) command arguments projectView
+    "build":"--check":project:recipe:revision:assets:"--":command:arguments ->
+      buildViews project recipe revision assets (Versioned CheckTree) command arguments projectView
     "build":project:recipe:revision:assets:destination:"--":command:arguments ->
-      buildViews project recipe revision assets destination command arguments projectView
+      buildViews project recipe revision assets (Fresh destination) command arguments projectView
     ["render", assets, view, destination] -> renderSvg assets view destination
     ["sequence", transcript, revision, run, destination] -> do
       (evidence, sequenceSource) <- sequenceView transcript revision run
@@ -123,7 +128,8 @@ main = do
               "       plan-diagrams modules PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA INVENTORY CAPTURES NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams sequence TRANSCRIPT CHECKOUT_SHA RUN NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams render ASSET_DIR VIEW_DIR NEW_OUTPUT_DIR\n" ++
-              "       plan-diagrams build PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR NEW_OUTPUT_DIR -- COMMAND [ARG ...]")
+              "       plan-diagrams build PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR NEW_OUTPUT_DIR -- COMMAND [ARG ...]\n" ++
+              "       plan-diagrams build (--write | --check) PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR -- COMMAND [ARG ...]")
 
 projectView :: FilePath -> FilePath -> String -> Input -> FilePath -> IO ()
 projectView project captures revision input destination = case input of

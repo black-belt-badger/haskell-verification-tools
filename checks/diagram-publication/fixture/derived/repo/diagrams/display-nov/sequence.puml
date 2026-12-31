@@ -1,0 +1,12 @@
+@startuml
+title display-nov / stdio / 2025-11-25
+participant "buyer" as p1
+participant "seller" as p2
+p1 -> p2 : request initialize #2
+p2 --> p1 : reply #2
+p1 -> p2 : notification notifications/initialized
+p1 -> p2 : request tools/list #3
+p2 --> p1 : reply #3
+p1 -> p2 : request tools/call #4
+p2 --> p1 : reply #4
+@enduml
