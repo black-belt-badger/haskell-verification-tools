@@ -27,6 +27,7 @@ import System.IO (IOMode(ReadMode), withBinaryFile)
 import System.IO.Error (catchIOError, isDoesNotExistError)
 import System.IO.Temp (withTempDirectory)
 import System.Process (CreateProcess(..), proc, waitForProcess, withCreateProcess)
+import TerraformDeployment (TerraformScope(..))
 import Verification.Cabal.JSON (uniqueJSON)
 import Verification.Cabal.Plan (sha256)
 
@@ -39,6 +40,7 @@ data Input
   | C4 C4View (Maybe (FilePath, String))
   | ComposeDeployment FilePath ComposeScope
   | KubernetesDeployment FilePath KubernetesScope
+  | TerraformDeployment FilePath TerraformScope
 data ComponentInput = ComponentInput FilePath String String String
 data Destination = Fresh FilePath | Versioned Publication
 
@@ -67,6 +69,8 @@ instance FromJSON View where
         (ComposeScope <$> o .: "configuration" <*> o .: "profiles" <*> o .: "files"))
       "c4-kubernetes" -> parse 6 (KubernetesDeployment <$> o .: "capture" <*>
         (KubernetesScope <$> o .: "configuration" <*> o .: "defaultNamespace" <*> o .: "files"))
+      "c4-terraform" -> parse 5 (TerraformDeployment <$> o .: "capture" <*>
+        (TerraformScope <$> o .: "configuration" <*> o .: "files"))
       _ -> fail ("Unknown view kind " ++ kind)
 
 inputFiles :: Input -> [FilePath]
@@ -76,6 +80,7 @@ inputFiles (Sequence transcript _) = [transcript]
 inputFiles (C4 _ source) = maybe [] (pure . fst) source
 inputFiles (ComposeDeployment capture _) = [capture]
 inputFiles (KubernetesDeployment capture _) = [capture]
+inputFiles (TerraformDeployment capture _) = [capture]
 
 sourceName :: Input -> FilePath
 sourceName (Dependencies _) = "dependencies.puml"
@@ -84,6 +89,7 @@ sourceName (Sequence _ _) = "sequence.puml"
 sourceName (C4 view _) = c4Source view ++ ".puml"
 sourceName (ComposeDeployment _ _) = "c4-compose.puml"
 sourceName (KubernetesDeployment _ _) = "c4-kubernetes.puml"
+sourceName (TerraformDeployment _ _) = "c4-terraform.puml"
 
 buildViews :: FilePath -> FilePath -> String -> FilePath -> Destination -> String -> [String]
            -> (FilePath -> FilePath -> String -> Input -> FilePath -> IO ()) -> IO ()

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "hekate",
+      "kind": "c4-terraform",
+      "capture": "terraform.json",
+      "configuration": "hekate-offline",
+      "files": [
+        "fixture/main.tf"
+      ]
+    }
+  ]
+}

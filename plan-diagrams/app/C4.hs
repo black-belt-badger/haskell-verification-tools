@@ -2,14 +2,14 @@
 
 module C4 (C4View(..), c4Source, c4View, c4Input, c4Include,
            quoted, macro, relationship, composeIdentifier, imageReference, composeConditions,
-           kubernetesPodTypes) where
+           kubernetesPodTypes, terraformIdentifier, terraformAddress, terraformActions) where
 
 import Control.Monad (guard, unless)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson.Types (Pair)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
-import Data.Char (isAscii, isAlphaNum, isDigit, isHexDigit)
+import Data.Char (isAlpha, isAscii, isAlphaNum, isDigit, isHexDigit)
 import Data.List (intercalate, isPrefixOf, sortOn, stripPrefix)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
@@ -27,6 +27,7 @@ c4Include :: String -> String
 c4Include "c4-dynamic" = "!include <C4/C4_Dynamic>"
 c4Include "c4-compose" = "!include <C4/C4_Deployment>"
 c4Include "c4-kubernetes" = "!include <C4/C4_Deployment>"
+c4Include "c4-terraform" = "!include <C4/C4_Deployment>"
 c4Include _ = "!include <C4/C4_Container>"
 
 data Message = Message String Event String String String
@@ -136,6 +137,20 @@ kubernetesPodTypes :: [String]
 kubernetesPodTypes = "Kubernetes Pod" : map (++ " pod template")
   ["Deployment","StatefulSet","DaemonSet","ReplicaSet","Job","CronJob"]
 
+terraformIdentifier :: String -> Bool
+terraformIdentifier [] = False
+terraformIdentifier name@(first:rest) = length name <= 128 &&
+  isAscii first && (isAlpha first || first == '_') &&
+  all (\c -> isAscii c && (isAlphaNum c || elem c ("_-" :: String))) rest
+
+terraformAddress :: String -> Bool
+terraformAddress value = case break (== '.') value of
+  (kind,'.':name) -> terraformIdentifier kind && terraformIdentifier name
+  _ -> False
+
+terraformActions :: [String]
+terraformActions = ["create","update","no-op","replace"]
+
 -- Only the exact bundled C4 include and generated macro calls pass.
 -- Source text cannot choose a style, a URL, a sprite, or another include.
 c4Input :: String -> B.ByteString -> Maybe B.ByteString
@@ -144,7 +159,7 @@ c4Input kind bytes = case lines (C.unpack bytes) of
     case words title of
       ["title",scenario,"/",scope] -> guard (all token [scenario,scope] && title == unwords (words title))
       _ -> Nothing
-    let nodeMacro = if elem kind ["c4-compose","c4-kubernetes"] then "Deployment_Node" else "Container"
+    let nodeMacro = if elem kind ["c4-compose","c4-kubernetes","c4-terraform"] then "Deployment_Node" else "Container"
         (nodes,edges) = span ((nodeMacro ++ "(") `isPrefixOf`) (reverse body)
     ids <- traverse (node nodeMacro) nodes
     let aliases = S.fromList ids
@@ -155,6 +170,13 @@ c4Input kind bytes = case lines (C.unpack bytes) of
   _ -> Nothing
   where
     node "Deployment_Node" line = case arguments "Deployment_Node" line of
+      Just [ident,label,"\"Terraform resource\"",description]
+        | kind == "c4-terraform", validAlias ident
+        , Just address <- unquote label, terraformAddress address
+        , Just words' <- words <$> unquote description
+        , [action,"/","unknown","fields",count] <- words'
+        , elem action terraformActions
+        , count == "all" || (not (null count) && all isDigit count) -> Just ident
       Just [ident,label,resource]
         | kind == "c4-kubernetes", validAlias ident, quotedToken label
         , elem resource (map quoted ("Kubernetes Service" : kubernetesPodTypes)) -> Just ident
@@ -176,6 +198,8 @@ c4Input kind bytes = case lines (C.unpack bytes) of
           "c4-compose" -> elem binding (map quoted ["Required","Optional"]) &&
             elem label (map (quoted . ("Startup " ++)) composeConditions)
           "c4-kubernetes" -> label == quoted "Selects pod labels" && binding == quoted "Declared routing"
+          "c4-terraform" -> elem label (map quoted ["Configuration reference","Provisioning dependency"]) &&
+            binding == quoted "Terraform plan"
           "c4-dynamic" -> quotedToken binding && dynamic n label
           _ -> quotedToken binding && label == quoted "Observed protocol traffic"
       _ -> False

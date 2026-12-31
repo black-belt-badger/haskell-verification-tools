@@ -25,6 +25,7 @@ executable plan-diagrams
       Sequence
       SequenceSyntax
       Svg
+      TerraformDeployment
       Paths_plan_diagrams
   hs-source-dirs:
       app

@@ -1,0 +1,374 @@
+{
+  "applyable": true,
+  "complete": true,
+  "configuration": {
+    "provider_config": {
+      "terraform": {
+        "full_name": "terraform.io/builtin/terraform",
+        "name": "terraform"
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "terraform_data.audit",
+          "depends_on": [
+            "terraform_data.seller"
+          ],
+          "mode": "managed",
+          "name": "audit",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.buyer",
+          "expressions": {
+            "input": {
+              "references": [
+                "var.defer_seller_value",
+                "terraform_data.seller.output",
+                "terraform_data.seller",
+                "terraform_data.seller.input",
+                "terraform_data.seller"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "buyer",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.fixture_control",
+          "expressions": {
+            "input": {}
+          },
+          "mode": "managed",
+          "name": "fixture_control",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.seller",
+          "expressions": {
+            "input": {
+              "constant_value": "HEKATE_SYNTHETIC_TERRAFORM_VALUE"
+            }
+          },
+          "mode": "managed",
+          "name": "seller",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.test_double",
+          "expressions": {
+            "input": {
+              "references": [
+                "terraform_data.worker.output",
+                "terraform_data.worker"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "test_double",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.worker",
+          "expressions": {
+            "input": {
+              "references": [
+                "terraform_data.seller.input",
+                "terraform_data.seller"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "worker",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        }
+      ],
+      "variables": {
+        "defer_seller_value": {}
+      }
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "terraform_data.audit",
+          "mode": "managed",
+          "name": "audit",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "input": null,
+            "output": null,
+            "store": null,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.buyer",
+          "mode": "managed",
+          "name": "buyer",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "store": null,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.fixture_control",
+          "mode": "managed",
+          "name": "fixture_control",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": true
+          },
+          "type": "terraform_data",
+          "values": {
+            "input": "TERRAFORM_PRIVATE_SENTINEL",
+            "store": null,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.seller",
+          "mode": "managed",
+          "name": "seller",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "input": "HEKATE_SYNTHETIC_TERRAFORM_VALUE",
+            "store": null,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.test_double[\"TERRAFORM_PRIVATE_INSTANCE_KEY\"]",
+          "index": "TERRAFORM_PRIVATE_INSTANCE_KEY",
+          "mode": "managed",
+          "name": "test_double",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "store": null,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.worker",
+          "mode": "managed",
+          "name": "worker",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "input": "HEKATE_SYNTHETIC_TERRAFORM_VALUE",
+            "store": null,
+            "triggers_replace": null
+          }
+        }
+      ]
+    }
+  },
+  "relevant_attributes": [
+    {
+      "attribute": [
+        "input"
+      ],
+      "resource": "terraform_data.seller"
+    },
+    {
+      "attribute": [
+        "output"
+      ],
+      "resource": "terraform_data.seller"
+    },
+    {
+      "attribute": [
+        "output"
+      ],
+      "resource": "terraform_data.worker"
+    }
+  ],
+  "resource_changes": [
+    {
+      "address": "terraform_data.audit",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": null,
+          "output": null,
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "audit",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.buyer",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true,
+          "input": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "buyer",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.fixture_control",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": "TERRAFORM_PRIVATE_SENTINEL",
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": true
+        },
+        "after_unknown": {
+          "id": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "fixture_control",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.seller",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": "HEKATE_SYNTHETIC_TERRAFORM_VALUE",
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "seller",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.test_double[\"TERRAFORM_PRIVATE_INSTANCE_KEY\"]",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true,
+          "input": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "index": "TERRAFORM_PRIVATE_INSTANCE_KEY",
+      "mode": "managed",
+      "name": "test_double",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.worker",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": "HEKATE_SYNTHETIC_TERRAFORM_VALUE",
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "worker",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.17.2",
+  "variables": {
+    "defer_seller_value": {
+      "value": "true"
+    }
+  }
+}

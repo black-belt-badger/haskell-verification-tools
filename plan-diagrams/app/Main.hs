@@ -27,6 +27,7 @@ import System.FilePath ((</>))
 import System.IO (IOMode(ReadMode), withBinaryFile)
 import Sequence (sequenceView)
 import Svg (renderSvg)
+import TerraformDeployment (terraformDeployment)
 import Verification.Cabal.Plan
 
 -- The plan names dependency units. Only select a component on a dependency
@@ -172,6 +173,9 @@ projectView project captures revision input destination = case input of
   KubernetesDeployment file scope -> do
     (evidence, diagram) <- kubernetesDeployment (captures </> file) revision scope
     writeOutputs destination evidence [("c4-kubernetes.puml", source') | Just source' <- [diagram]]
+  TerraformDeployment file scope -> do
+    (evidence, diagram) <- terraformDeployment (captures </> file) revision scope
+    writeOutputs destination evidence [("c4-terraform.puml", source') | Just source' <- [diagram]]
   where
     withComponent (ComponentInput file name component configuration) action = do
       (plan, unit, selected) <- selection (captures </> file) project name component configuration revision
