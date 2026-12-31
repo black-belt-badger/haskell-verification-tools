@@ -3,7 +3,7 @@
 module Verification.Cabal.Plan
   ( Plan, cabalVersion, compilerId, compilerAbi, platform, units
   , readPlan, decodePlan, readPlanAt, decodePlanAt
-  , Unit, UnitId, unitId, packageName, packageVersion, origin, components
+  , Unit, UnitId, unitId, packageName, packageVersion, origin, components, unitFlags
   , BuildStyle(..), buildStyle, storeUnit
   , Component, componentName, depends, exeDepends, binFile
   , Origin(..), SHA256, parseSHA256, sha256, select, closure
@@ -39,6 +39,7 @@ data Unit = Unit
   { unitId :: UnitId, packageName :: String, packageVersion :: String
   , origin :: Origin, components :: [Component]
   , buildStyle :: Maybe BuildStyle -- ^ Pre-existing units have no style.
+  , unitFlags :: Maybe (M.Map String Bool) -- ^ Absent when Cabal did not record flags.
   } deriving (Eq, Ord, Show)
 
 storeUnit :: Unit -> Bool
@@ -165,7 +166,9 @@ parseUnit root o = do
           (:[]) <$> parseComponent target o
       pure (src, cs, Just configured)
     _ -> fail ("unsupported unit type " ++ kind)
-  pure (Unit ident name version src cs style)
+  flags <- o .:! "flags"
+  forM_ flags (mapM_ identifier . M.keys)
+  pure (Unit ident name version src cs style flags)
 
 parseComponent :: String -> Object -> Parser Component
 parseComponent name o = do

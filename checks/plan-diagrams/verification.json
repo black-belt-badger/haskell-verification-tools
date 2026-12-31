@@ -1,0 +1,191 @@
+{
+  "cabal-version": "3.16.1.0",
+  "compiler-id": "ghc-9.10.3",
+  "compiler-abi": "1be3",
+  "arch": "x86_64",
+  "os": "linux",
+  "install-plan": [
+    {
+      "type": "pre-existing",
+      "id": "base-4.20.2.0-9cd7",
+      "pkg-name": "base",
+      "pkg-version": "4.20.2.0",
+      "depends": []
+    },
+    {
+      "type": "configured",
+      "id": "hekate-client-0.1.0.0-inplace",
+      "pkg-name": "hekate-client",
+      "pkg-version": "0.1.0.0",
+      "flags": {},
+      "style": "local",
+      "pkg-src": {
+        "type": "local",
+        "path": "packages/hekate-client"
+      },
+      "build-info": "/var/tmp/9rove-marek/tmp.SYhWhGYyDC/bootstrap/dist-newstyle/build/x86_64-linux/ghc-9.10.3/hekate-client-0.1.0.0/noopt/build-info.json",
+      "depends": [
+        "base-4.20.2.0-9cd7",
+        "hekate-shared-0.1.0.0-inplace"
+      ],
+      "exe-depends": [],
+      "component-name": "lib"
+    },
+    {
+      "type": "configured",
+      "id": "hekate-server-0.1.0.0-inplace",
+      "pkg-name": "hekate-server",
+      "pkg-version": "0.1.0.0",
+      "flags": {},
+      "style": "local",
+      "pkg-src": {
+        "type": "local",
+        "path": "packages/hekate-server"
+      },
+      "build-info": "/var/tmp/9rove-marek/tmp.SYhWhGYyDC/bootstrap/dist-newstyle/build/x86_64-linux/ghc-9.10.3/hekate-server-0.1.0.0/noopt/build-info.json",
+      "depends": [
+        "base-4.20.2.0-9cd7",
+        "hekate-shared-0.1.0.0-inplace"
+      ],
+      "exe-depends": [],
+      "component-name": "lib"
+    },
+    {
+      "type": "configured",
+      "id": "hekate-shared-0.1.0.0-inplace",
+      "pkg-name": "hekate-shared",
+      "pkg-version": "0.1.0.0",
+      "flags": {},
+      "style": "local",
+      "pkg-src": {
+        "type": "local",
+        "path": "packages/hekate-shared"
+      },
+      "build-info": "/var/tmp/9rove-marek/tmp.SYhWhGYyDC/bootstrap/dist-newstyle/build/x86_64-linux/ghc-9.10.3/hekate-shared-0.1.0.0/noopt/build-info.json",
+      "depends": [
+        "base-4.20.2.0-9cd7"
+      ],
+      "exe-depends": [],
+      "component-name": "lib"
+    },
+    {
+      "type": "configured",
+      "id": "hekate-tests-0.1.0.0-inplace-hekate-test",
+      "pkg-name": "hekate-tests",
+      "pkg-version": "0.1.0.0",
+      "flags": {
+        "wire-tests": true
+      },
+      "style": "local",
+      "pkg-src": {
+        "type": "local",
+        "path": "packages/hekate-tests"
+      },
+      "build-info": "/var/tmp/9rove-marek/tmp.SYhWhGYyDC/bootstrap/dist-newstyle/build/x86_64-linux/ghc-9.10.3/hekate-tests-0.1.0.0/t/hekate-test/noopt/build-info.json",
+      "depends": [
+        "base-4.20.2.0-9cd7",
+        "hekate-client-0.1.0.0-inplace",
+        "hekate-server-0.1.0.0-inplace",
+        "hekate-shared-0.1.0.0-inplace",
+        "warp-3.4.22-467f7e7c10370f52e0fc486b48f36bb2b96334879a667545463f47810fa871ce"
+      ],
+      "exe-depends": [
+        "hspec-discover-2.11.18-e-hspec-discover-1bb686752130ad4a3c5cd4e458f961988d6285a2ae6efe0e335a63e7ad632c2e"
+      ],
+      "component-name": "test:hekate-test"
+    },
+    {
+      "type": "configured",
+      "id": "hspec-discover-2.11.18-1474f402642958f983691272f44512bca5ffedb84a7f36c25a5f00b85151ca46",
+      "pkg-name": "hspec-discover",
+      "pkg-version": "2.11.18",
+      "flags": {},
+      "style": "global",
+      "pkg-src": {
+        "type": "repo-tar",
+        "repo": {
+          "type": "secure-repo",
+          "uri": "https://hackage.haskell.org/"
+        }
+      },
+      "pkg-cabal-sha256": "113b8afe2d806c9e255cc2fb566f4dc2ae0e30607c1acaa11a900696efa157cd",
+      "pkg-src-sha256": "73244d10c22fd1a4585dbe518e08a4c8f06e932e798f9c89432d3cd9f6bd253a",
+      "depends": [
+        "base-4.20.2.0-9cd7"
+      ],
+      "exe-depends": [],
+      "component-name": "lib"
+    },
+    {
+      "type": "configured",
+      "id": "hspec-discover-2.11.18-e-hspec-discover-1bb686752130ad4a3c5cd4e458f961988d6285a2ae6efe0e335a63e7ad632c2e",
+      "pkg-name": "hspec-discover",
+      "pkg-version": "2.11.18",
+      "flags": {},
+      "style": "global",
+      "pkg-src": {
+        "type": "repo-tar",
+        "repo": {
+          "type": "secure-repo",
+          "uri": "https://hackage.haskell.org/"
+        }
+      },
+      "pkg-cabal-sha256": "113b8afe2d806c9e255cc2fb566f4dc2ae0e30607c1acaa11a900696efa157cd",
+      "pkg-src-sha256": "73244d10c22fd1a4585dbe518e08a4c8f06e932e798f9c89432d3cd9f6bd253a",
+      "depends": [
+        "base-4.20.2.0-9cd7",
+        "hspec-discover-2.11.18-1474f402642958f983691272f44512bca5ffedb84a7f36c25a5f00b85151ca46"
+      ],
+      "exe-depends": [],
+      "component-name": "exe:hspec-discover"
+    },
+    {
+      "type": "configured",
+      "id": "triage-0.2.0.14-inplace-triage",
+      "pkg-name": "triage",
+      "pkg-version": "0.2.0.14",
+      "flags": {},
+      "style": "local",
+      "pkg-src": {
+        "type": "local",
+        "path": "packages/triage"
+      },
+      "build-info": "/var/tmp/9rove-marek/tmp.SYhWhGYyDC/bootstrap/dist-newstyle/build/x86_64-linux/ghc-9.10.3/triage-0.2.0.14/x/triage/noopt/build-info.json",
+      "depends": [
+        "base-4.20.2.0-9cd7",
+        "hekate-client-0.1.0.0-inplace",
+        "hekate-shared-0.1.0.0-inplace"
+      ],
+      "exe-depends": [],
+      "component-name": "exe:triage"
+    },
+    {
+      "type": "configured",
+      "id": "warp-3.4.22-467f7e7c10370f52e0fc486b48f36bb2b96334879a667545463f47810fa871ce",
+      "pkg-name": "warp",
+      "pkg-version": "3.4.22",
+      "flags": {
+        "allow-sendfilefd": true,
+        "include-warp-version": true,
+        "network-bytestring": false,
+        "warp-debug": false,
+        "x509": true
+      },
+      "style": "global",
+      "pkg-src": {
+        "type": "repo-tar",
+        "repo": {
+          "type": "secure-repo",
+          "uri": "https://hackage.haskell.org/"
+        }
+      },
+      "pkg-cabal-sha256": "eecd9207d779ad9a0b6805f5c3115adcdddb0fe00e17be4d1bcd0f34783a594b",
+      "pkg-src-sha256": "3a30156f579fa84cea72c278f9bb35701c48541523d9d3e089cb8e5b9bfd62be",
+      "depends": [
+        "base-4.20.2.0-9cd7"
+      ],
+      "exe-depends": [],
+      "component-name": "lib"
+    }
+  ]
+}
