@@ -204,6 +204,21 @@ repository. [Private Pages availability](https://docs.github.com/en/pages/gettin
 The [offline Pages fixture](../checks/diagram-pages/README.md) exercises
 packaging and audience boundaries without deploying its private data.
 
+### Include project C4 scenarios on Pages
+
+Run `compose-c4 --check` in the landed push workflow. Upload
+`derived/project/c4` as `c4-pages-source` from that same run, alongside
+the dependency artifact. Set the reusable workflow input
+`include-c4: true` next to `tools-revision`.
+
+The site adds a `/c4/` index with links to the scenario evidence,
+verified SVGs and pinned dependency views. The packer checks the
+audience of each scenario's build, runtime and linked library
+repositories. It verifies the evidence digest and reproduces each
+pinned render. Skipped scenarios publish their omission evidence.
+The publication manifest records the C4 index and per-scenario digests.
+See the [bounded public and private replay](../checks/c4-pages/README.md).
+
 ## Compose pinned C4 project scenarios
 
 The project owner's C4 catalog pins library dependency views and pairs
