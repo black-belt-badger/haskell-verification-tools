@@ -13,6 +13,7 @@ executable haddock-bundles
   main-is: Main.hs
   other-modules:
       Bundles
+      Coverage
       DocLinks
       LinkFixtures
       Paths_haddock_bundles
@@ -20,7 +21,8 @@ executable haddock-bundles
       app
   ghc-options: -Wall -Wcompat -Werror
   build-depends:
-      aeson
+      Cabal
+    , aeson
     , base
     , bytestring
     , containers

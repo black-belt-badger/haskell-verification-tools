@@ -146,6 +146,11 @@ jobs:
         run: cabal update
       - name: Replay paired SEC/EDGAR Haddock bundles in both locales
         run: ./checks/haddock/replay.sh
+      - name: Check release descriptor coverage for SEC/EDGAR and Ollama
+        run: |
+          mkdir "$RUNNER_TEMP/haddock-coverage"
+          ./checks/haddock/coverage/prepare.sh "$RUNNER_TEMP/haddock-coverage"
+          timeout -k 5s 240s ./checks/haddock/coverage/replay.sh "$RUNNER_TEMP/haddock-coverage"
   cabal-origin:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

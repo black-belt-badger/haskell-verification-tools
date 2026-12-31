@@ -93,6 +93,47 @@ It checks each extraction independently under `C` and `C.utf8` with only
 references, images, fragments and sibling links, and exercises duplicate
 headings, Unicode, path containment, and missing renderer diagnostics.
 
+## Check exposed module coverage before packing
+
+Use the selected release's Cabal descriptor and its resolved build
+configuration to check the package's `publicModules` policy.
+
+```sh
+haddock-bundles --policy ci/haddock/policy.json check-coverage \
+  sec-edgar-api.cabal lib r0 x86_64-linux ghc-9.10.3
+```
+
+Use `lib` for the main library or `lib:NAME` for a public sublibrary.
+Pass the package revision or Git pin as the revision label. The caller
+supplies the descriptor for that revision and every resolved Cabal flag
+with repeated `--flag NAME=true` or `--flag NAME=false`. The command
+resolves descriptor conditionals offline with the supplied target and
+compiler. A private or unbuildable component is refused. Reexported
+module names count toward coverage.
+
+Use `--exclude MODULE` for each intentional omission from documentation.
+The command reports missing and unexpected policy entries together.
+An optional `--generated DIRECTORY` also checks the generated source page
+for each included, locally exposed module. The paired archive checks
+below still handle rendered links, assets and private documentation.
+
+To reproduce the published SEC/EDGAR omission and the Ollama control,
+prepare the exact release fixtures once, then run the bounded check.
+
+```sh
+fixtures=$(mktemp -d)
+./checks/haddock/coverage/prepare.sh "$fixtures"
+./checks/haddock/coverage/replay.sh "$fixtures"
+```
+
+Preparation downloads digest-checked release archives and the pinned
+corrected policy. The assertions use local inputs. They also cover an
+unexpected declaration, a missing source page, the SEC/EDGAR private
+library and a conditional module controlled by a build flag.
+From a clean checkout of a published tools commit, append `--pin` to
+the replay command to build and use the exact Git dependency in an
+independent Stack project. The toolchain is Stack 3.11.1 and GHC 9.10.3.
+
 ## Pack and check paired Haddock archives
 
 The bundle commands read Cabal-produced gzip source and Haddock tarballs
