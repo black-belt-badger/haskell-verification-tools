@@ -36,9 +36,10 @@ and how to reproduce a failure without a live service.
 
 ## Remaining migration work
 
-The ten Bash scripts under `checks/` enable `set -euo pipefail` at entry.
-The [family fixture setup](checks/families/prepare.sh) and paired Haddock
-replay also set the field separator shown above. When migrating a script, test paths
+The Bash scripts under `checks/` enable `set -euo pipefail` at entry.
+The [family fixture setup](checks/families/prepare.sh),
+[shared archive replay](checks/families/shared/replay.sh) and paired
+Haddock replay also set the field separator shown above. When migrating a script, test paths
 with spaces and its failure cases before changing how it splits input.
 
 | Existing scripts | Work to move into Haskell |

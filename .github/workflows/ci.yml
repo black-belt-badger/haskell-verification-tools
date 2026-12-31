@@ -30,6 +30,7 @@ jobs:
         run: |
           timeout -k 5s 90s "$RUNNER_TEMP/reviewers/sec-edgar"
           timeout -k 5s 90s "$RUNNER_TEMP/reviewers/ollama"
+          timeout -k 5s 240s ./checks/families/shared/replay.sh --local "$RUNNER_TEMP/reviewers"
       - name: Replay packaged archive inventory checks in two locales
         # A caller's selected project must not override the isolated consumer.
         env:
@@ -60,6 +61,13 @@ jobs:
           top=$(basename "$archive" .tar.gz)
           stack --system-ghc --no-install-ghc --lock-file error-on-write run check-archive-reads -- \
             "$fixture/review-archive" "$fixture/source" "$top" "$fixture/inventory" "$archive"
+          stack --system-ghc --no-install-ghc --lock-file error-on-write build source-archive
+          stack --system-ghc --no-install-ghc --lock-file error-on-write exec --package source-archive --package temporary -- \
+            ghc --make -threaded -Wall -Wcompat -Werror -package source-archive -package temporary \
+              -outputdir "$fixture/shared-objects" -o "$fixture/shared-review" checks/families/shared/ReadBudget.hs
+          SOURCE_ARCHIVE_REFERENCE="$archive" timeout -k 5s 240s \
+            stack --system-ghc --no-install-ghc --lock-file error-on-write run check-archive-reads -- \
+              "$fixture/shared-review" "$fixture/source" "$top" "$fixture/inventory" "$archive"
       - name: Inventory the pinned checkout and its Cabal archive
         shell: bash
         run: |

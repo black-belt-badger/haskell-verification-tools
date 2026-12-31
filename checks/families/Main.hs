@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 module Main (main) where
 
 import Codec.Compression.GZip (compress)
@@ -6,8 +7,16 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as L
 import Data.List (isInfixOf, sort)
 import SourceArchive (againstSource, fileNames, stageArchive)
-import System.Directory (createDirectory, createDirectoryIfMissing, doesPathExist, executable, getPermissions)
-import System.Environment (getProgName, unsetEnv)
+import System.Directory (createDirectoryIfMissing, doesPathExist, executable, getPermissions)
+#ifndef SHARED_ARCHIVE
+import System.Directory (createDirectory)
+#else
+import Control.Exception (bracket)
+import System.Posix.Resource (Resource(ResourceFileSize), ResourceLimit(ResourceLimit),
+                              ResourceLimits(softLimit), getResourceLimit, setResourceLimit)
+import System.Posix.Signals (Handler(Ignore), installHandler, sigXFSZ)
+#endif
+import System.Environment (getArgs, getProgName, unsetEnv)
 import System.FilePath ((</>), takeDirectory)
 import System.IO (IOMode(ReadWriteMode), hFlush, withBinaryFile)
 import System.IO.Error (tryIOError)
@@ -37,7 +46,9 @@ fixture label files make refusal = do
     make root
     outcome <- tryIOError $ do
       checked <- againstSource source "pkg" (map fst files) archive
+#ifndef SHARED_ARCHIVE
       createDirectory stage
+#endif
       void (stageArchive stage checked)
       pure (fileNames checked)
     case (refusal, outcome) of
@@ -89,11 +100,73 @@ cancel = withSystemTempDirectory "family pipe" $ \root -> do
       Nothing -> putStrLn "PASS cancelled incomplete FIFO read"
       Just _ -> fail "incomplete pipe accepted"
 
+#ifdef SHARED_ARCHIVE
+failedStage :: IO ()
+failedStage = withSystemTempDirectory "family stage" $ \root -> do
+  let source = root </> "pkg"
+      stage = root </> "stage"
+      archive = root </> "case.gz"
+  createDirectoryIfMissing True source
+  B.writeFile (source </> "early") (B.singleton 1)
+  B.writeFile (source </> "later") (B.replicate 4096 2)
+  pack ["early","later"] gzip root
+  checked <- againstSource source "pkg" ["early","later"] archive
+  createDirectoryIfMissing True stage
+  B.writeFile (stage </> "keep") (B.singleton 3)
+  rejected <- tryIOError (stageArchive stage checked)
+  case rejected of
+    Left err | "already exists" `isInfixOf` show err -> pure ()
+    _ -> fail "expected refusal of existing stage"
+  marker <- B.readFile (stage </> "keep")
+  unless (marker == B.singleton 3) $ fail "changed existing stage"
+  let partial = root </> "partial"
+      onLimit handler = installHandler sigXFSZ handler Nothing
+      limit = ResourceFileSize
+  interrupted <- bracket (onLimit Ignore) onLimit $ \_ ->
+    bracket (getResourceLimit limit) (setResourceLimit limit) $ \limits -> do
+      setResourceLimit limit limits {softLimit = ResourceLimit 1024}
+      tryIOError (stageArchive partial checked)
+  residue <- doesPathExist partial
+  case interrupted of
+    Left err | "later" `isInfixOf` show err && not residue ->
+      putStrLn "PASS existing stage retained and partial stage removed"
+    _ -> fail ("unexpected partial-write result " ++ show interrupted)
+#endif
+
 main :: IO ()
 main = do
   unsetEnv "TAR_OPTIONS"
   family <- getProgName
   unless (family `elem` ["sec-edgar","ollama"]) $ fail "unexpected reviewer name"
+  args <- getArgs
+  case args of
+    [] -> offline family
+    [source,top,listing,archive,stage,expect] -> realArchive source top listing archive stage expect
+    _ -> fail "expected no arguments or a real archive fixture"
+
+realArchive :: FilePath -> String -> FilePath -> FilePath -> FilePath -> String -> IO ()
+realArchive source top listing archive stage expect = do
+  let stripDot ('.':'/':path) = path
+      stripDot path = path
+  names <- map stripDot . lines <$> readFile listing
+  result <- tryIOError $ do
+    checked <- againstSource source top names archive
+#ifndef SHARED_ARCHIVE
+    createDirectory stage
+#endif
+    void (stageArchive stage checked)
+  case (expect, result) of
+    ("accept", Right ()) -> do
+      void (againstSource (stage </> top) top names archive)
+      putStrLn ("PASS " ++ top ++ " checkout and staged files")
+    (missing, Left err) | ("Missing archive paths: " ++ show [missing]) `isInfixOf` show err -> do
+      exists <- doesPathExist stage
+      when exists $ fail "rejected archive created a stage"
+      putStrLn ("PASS " ++ top ++ " " ++ show err)
+    _ -> fail ("unexpected real archive result " ++ show result)
+
+offline :: String -> IO ()
+offline family = do
   let choose sec ollama = if family == "sec-edgar" then sec else ollama
       small = B.singleton 42
       one = [("file", small)]
@@ -128,3 +201,6 @@ main = do
     fixture (show size ++ " gzip bytes") one (pack ["file"] (comment size))
       (if size > choose 33 8 * mib then Just compressed else Nothing)
   cancel
+#ifdef SHARED_ARCHIVE
+  failedStage
+#endif

@@ -1,0 +1,10 @@
+name: source-archive
+version: 0.1.0.0
+synopsis: Bounded source archive review and staging
+license: MIT
+license-file: LICENSE
+extra-source-files: README.md
+ghc-options: -Wall -Wcompat -Werror
+library:
+  source-dirs: src
+  dependencies: [base >= 4.20 && < 5, bytestring, containers, directory, filepath, unix, zlib]
