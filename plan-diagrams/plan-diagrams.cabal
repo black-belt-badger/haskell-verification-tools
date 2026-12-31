@@ -16,6 +16,7 @@ executable plan-diagrams
   other-modules:
       Build
       Modules
+      Publication
       Sequence
       SequenceSyntax
       Svg
@@ -34,5 +35,6 @@ executable plan-diagrams
     , process
     , temporary
     , text
+    , unix
     , xml-conduit
   default-language: Haskell2010

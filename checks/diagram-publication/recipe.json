@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "sourceRevision": "f5d91574049de275b1016fc0dad6134c081a8ef3",
+  "views": [
+    {
+      "name": "client",
+      "kind": "dependencies",
+      "plan": "plan.json",
+      "package": "hekate-client",
+      "component": "lib",
+      "configuration": "hekate-cabal-default"
+    },
+    {
+      "name": "display-nov",
+      "kind": "sequence",
+      "transcript": "display-nov.json",
+      "run": "hekate-package-display-nov"
+    },
+    {
+      "name": "display-jul",
+      "kind": "sequence",
+      "transcript": "display-jul.json",
+      "run": "hekate-package-display-jul"
+    }
+  ]
+}

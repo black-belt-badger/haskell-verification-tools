@@ -1,0 +1,9 @@
+@startuml
+title hekate-cabal-default / ghc-9.10.3
+component "base 4.20.2.0\nlib" as n1
+component "hekate-client 0.1.0.0\nlib" as n2 <<selected>>
+component "hekate-shared 0.1.0.0\nlib" as n3
+n2 --> n1 : depends
+n2 --> n3 : depends
+n3 --> n1 : depends
+@enduml

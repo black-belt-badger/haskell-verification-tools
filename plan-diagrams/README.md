@@ -31,7 +31,7 @@ output to detect edits or obsolete files.
 
 The dependency, module and sequence views generate PlantUML source
 offline. The SVG stage below uses Java 21.
-Publication and cross-repository composition are tracked in
+Cross-repository composition and project-site publication are tracked in
 [#15](https://github.com/black-belt-badger/haskell-verification-tools/issues/15).
 
 ## Generate views as part of a build
@@ -80,8 +80,45 @@ index and each view's evidence, PlantUML, SVG and render manifest.
 Skipped sequences keep their omission evidence, and an empty recipe
 produces an empty index. A failed build, missing declared evidence or
 failed render leaves the destination unpublished. Choose a fresh
-destination under an existing staging directory. The build entry point
-can publish that tree or compare it against its versioned output.
+destination under an existing staging directory.
+
+## Publish the versioned diagram tree
+
+Run the same build and capture command with `--write` to regenerate
+`derived/repo/diagrams`. Commit the generated tree alongside its
+inputs. Use `--check` in CI to regenerate into a private staging
+directory and report changed, missing or unexpected paths.
+
+```sh
+plan-diagrams build --write . tools/diagrams.json "$revision" "$assets" -- \
+  ./tools/build-and-capture stack
+plan-diagrams build --check . tools/diagrams.json "$revision" "$assets" -- \
+  ./tools/build-and-capture stack
+```
+
+Each invocation runs the native build and stages a complete new bundle.
+Write mode replaces the generated directory in a single Linux
+filesystem operation after generation succeeds. First-time writes
+create the directory. Later writes require the generated notice as an
+ownership marker. The complete replacement removes stale views and
+files. Keep authored material and other derived outputs outside this
+directory. Check mode compares paths, bytes and Git executable bits
+without changing the versioned tree.
+
+The versioned index records the recipe digest, generator version and
+per-view evidence digests. Render manifests record the renderer, font
+and output digests. For frozen evidence from an external checkout, set
+`sourceRevision` in the recipe to the full source SHA. The generator
+validates it against the captured revision and records it in the index.
+For local builds, pass the current checkout SHA for capture validation
+and omit `sourceRevision`. Versioned evidence leaves out the enclosing
+checkout SHA so the commit that adds the generated files can pass the
+next drift check. Give the sequence producer a stable run label and
+keep transient logs outside the source tree. Use the same compiler
+distribution and locked package inputs when comparing live module views.
+
+The [offline publication fixture](../checks/diagram-publication/README.md)
+shows both modes against a checked-in Hekate tree.
 
 From a checkout with the Stack dependencies available, run the
 [offline Hekate fixture](../checks/plan-diagrams/README.md).
