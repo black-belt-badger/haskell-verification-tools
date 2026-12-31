@@ -51,7 +51,7 @@ jobs:
             cd "$fixture/source"
             cabal sdist --output-directory="$fixture"
             cabal sdist --list-only > "$fixture/inventory"
-            stack --system-ghc --no-install-ghc --lock-file error-on-write exec --package zlib -- \
+            stack --system-ghc --no-install-ghc --lock-file error-on-write exec -- \
               ghc --make -Wall -Wcompat -Werror -package=zlib -ici \
               -outputdir "$fixture/objects" -o "$fixture/review-archive" ci/ReviewArchive.hs
           )
@@ -61,8 +61,7 @@ jobs:
           top=$(basename "$archive" .tar.gz)
           stack --system-ghc --no-install-ghc --lock-file error-on-write run check-archive-reads -- \
             "$fixture/review-archive" "$fixture/source" "$top" "$fixture/inventory" "$archive"
-          stack --system-ghc --no-install-ghc --lock-file error-on-write build source-archive
-          stack --system-ghc --no-install-ghc --lock-file error-on-write exec --package source-archive --package temporary -- \
+          stack --system-ghc --no-install-ghc --lock-file error-on-write exec -- \
             ghc --make -threaded -Wall -Wcompat -Werror -package source-archive -package temporary \
               -outputdir "$fixture/shared-objects" -o "$fixture/shared-review" checks/families/shared/ReadBudget.hs
           SOURCE_ARCHIVE_REFERENCE="$archive" timeout -k 5s 240s \
