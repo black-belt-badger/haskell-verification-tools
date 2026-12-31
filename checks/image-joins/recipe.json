@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "deploy",
+      "kind": "c4-kubernetes",
+      "capture": "kubernetes.json",
+      "configuration": "hekate-offline",
+      "defaultNamespace": "laboratory",
+      "files": [
+        "fixture/resources.json"
+      ]
+    },
+    {
+      "name": "join",
+      "kind": "c4-image-joins",
+      "artifacts": "build-receipts.json",
+      "capture": "kubernetes.json",
+      "configuration": "hekate-offline",
+      "defaultNamespace": "laboratory",
+      "files": [
+        "fixture/resources.json"
+      ],
+      "buildConfiguration": "hekate-image-build"
+    }
+  ]
+}

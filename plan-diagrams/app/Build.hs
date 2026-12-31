@@ -41,6 +41,7 @@ data Input
   | ComposeDeployment FilePath ComposeScope
   | KubernetesDeployment FilePath KubernetesScope
   | TerraformDeployment FilePath TerraformScope
+  | ImageJoins FilePath FilePath KubernetesScope String
 data ComponentInput = ComponentInput FilePath String String String
 data Destination = Fresh FilePath | Versioned Publication
 
@@ -71,6 +72,9 @@ instance FromJSON View where
         (KubernetesScope <$> o .: "configuration" <*> o .: "defaultNamespace" <*> o .: "files"))
       "c4-terraform" -> parse 5 (TerraformDeployment <$> o .: "capture" <*>
         (TerraformScope <$> o .: "configuration" <*> o .: "files"))
+      "c4-image-joins" -> parse 8 (ImageJoins <$> o .: "capture" <*> o .: "artifacts" <*>
+        (KubernetesScope <$> o .: "configuration" <*> o .: "defaultNamespace" <*> o .: "files") <*>
+        o .: "buildConfiguration")
       _ -> fail ("Unknown view kind " ++ kind)
 
 inputFiles :: Input -> [FilePath]
@@ -81,6 +85,7 @@ inputFiles (C4 _ source) = maybe [] (pure . fst) source
 inputFiles (ComposeDeployment capture _) = [capture]
 inputFiles (KubernetesDeployment capture _) = [capture]
 inputFiles (TerraformDeployment capture _) = [capture]
+inputFiles (ImageJoins capture receipts _ _) = [capture,receipts]
 
 sourceName :: Input -> FilePath
 sourceName (Dependencies _) = "dependencies.puml"
@@ -90,6 +95,7 @@ sourceName (C4 view _) = c4Source view ++ ".puml"
 sourceName (ComposeDeployment _ _) = "c4-compose.puml"
 sourceName (KubernetesDeployment _ _) = "c4-kubernetes.puml"
 sourceName (TerraformDeployment _ _) = "c4-terraform.puml"
+sourceName (ImageJoins _ _ _ _) = "c4-image-joins.puml"
 
 buildViews :: FilePath -> FilePath -> String -> FilePath -> Destination -> String -> [String]
            -> (FilePath -> FilePath -> String -> Input -> FilePath -> IO ()) -> IO ()

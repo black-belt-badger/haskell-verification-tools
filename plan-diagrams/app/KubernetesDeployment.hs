@@ -1,6 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module KubernetesDeployment (KubernetesScope(..), kubernetesDeployment) where
+module KubernetesDeployment (KubernetesScope(..), Identity(..), Container(..),
+                             kubernetesDeployment, workloadContainers, relativeSource) where
 
 import C4 (c4Include, imageReference, macro, quoted, relationship)
 import Control.Monad (unless)
@@ -107,8 +108,8 @@ parseContainers = withObject "pod spec" $ \o -> do
             | otherwise = "init"
       pure (Container name role image)
 
-kubernetesDeployment :: FilePath -> String -> KubernetesScope -> IO (Value, Maybe String)
-kubernetesDeployment path revision expected@(KubernetesScope config fallback files) = do
+readResources :: FilePath -> String -> KubernetesScope -> IO [Resource]
+readResources path revision expected@(KubernetesScope config fallback files) = do
   bytes <- withBinaryFile path ReadMode (\handle -> B.hGet handle (2 * 1024 * 1024 + 1))
     `catchIOError` \_ -> fail "Cannot read required Kubernetes capture"
   unless (B.length bytes <= 2 * 1024 * 1024) (fail "Kubernetes capture exceeds 2 MiB")
@@ -119,6 +120,19 @@ kubernetesDeployment path revision expected@(KubernetesScope config fallback fil
     (fail "Kubernetes capture does not match the requested checkout, files or namespace")
   resources <- either (const (fail "Invalid Kubernetes resource, label or pod template")) pure
     (traverse (parseEither (parseResource fallback)) items)
+  let identities = [key | Service key _ _ <- resources] ++ [key | PodTarget key _ _ _ _ <- resources]
+  unless (length identities == S.size (S.fromList identities)) (fail "Duplicate Kubernetes resource identity")
+  pure resources
+
+workloadContainers :: FilePath -> String -> KubernetesScope -> IO [(Identity, [String], Container)]
+workloadContainers path revision scope = do
+  resources <- readResources path revision scope
+  pure [(workload, location, container) |
+         PodTarget workload location _ _ containers <- resources, container <- containers]
+
+kubernetesDeployment :: FilePath -> String -> KubernetesScope -> IO (Value, Maybe String)
+kubernetesDeployment path revision scope@(KubernetesScope config fallback files) = do
+  resources <- readResources path revision scope
   let services = [(key,serviceType,selector) | Service key serviceType selector <- resources]
       pods = [(key,pathToPod,labels,replicas,containers) | PodTarget key pathToPod labels replicas containers <- resources]
       keys = [key | (key,_,_) <- services] ++ [key | (key,_,_,_,_) <- pods]
@@ -167,7 +181,6 @@ kubernetesDeployment path revision expected@(KubernetesScope config fallback fil
       line (from,to) = relationship (alias from) (alias to) "Selects pod labels" "Declared routing"
       diagram = unlines (["@startuml",c4Include "c4-kubernetes","title Kubernetes / " ++ config] ++
                  map node (M.keys aliases) ++ map line edges ++ ["@enduml"])
-  unless (length keys == M.size aliases) (fail "Duplicate Kubernetes resource identity")
   pure (evidence, if null keys then Nothing else Just diagram)
 
 relativeSource :: FilePath -> Bool
