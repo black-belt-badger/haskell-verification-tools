@@ -394,6 +394,40 @@ The [bounded Kubernetes fixture](../checks/kubernetes-deployment/README.md)
 exercises same-name resources across namespaces and changes a selector
 without changing the workload definitions.
 
+## Generate a planned Terraform deployment view
+
+Use a `c4-terraform` build recipe with `capture`, `configuration` and
+the ordered repository-relative `files` used for the plan. From the
+repository build producer, export the saved plan and wrap its JSON in a
+schema-1 capture.
+
+```sh
+terraform show -json "$saved_plan" > "$PLAN_DIAGRAMS_CAPTURE_DIR/plan.json"
+jq -n --arg rev "$(git rev-parse HEAD)" \
+  --slurpfile plan "$PLAN_DIAGRAMS_CAPTURE_DIR/plan.json" \
+  '{schema:1,checkoutRevision:$rev,configuration:"laboratory",
+    files:["deploy/main.tf"],plan:$plan[0]}' \
+  > "$PLAN_DIAGRAMS_CAPTURE_DIR/terraform.json"
+```
+
+The adapter reads complete format-1 plans. It shows planned managed
+resources with unindexed root-module addresses and labels their planned
+actions. Root configuration expressions produce reference edges only
+when the referenced address resolves to a supported resource in that
+plan. Explicit `depends_on` declarations produce separate provisioning
+edges. Both are plan relationships. Expression evidence labels the
+source attribute as known, unknown after apply, or unavailable, using
+`after_unknown` and field presence. The diagram summarizes how many
+top-level resource attributes are unknown.
+
+The generated tree omits raw plan and state values, nested map keys,
+and indexed instance keys. It leaves out members of child modules,
+indexed resources, data sources and delete-only changes. Keep the saved
+plan and its JSON export in build scratch. The
+[bounded Terraform fixture](../checks/terraform-deployment/README.md)
+uses Terraform's built-in resource to vary a value from unknown to known
+without applying anything. [Terraform JSON plan format](https://developer.hashicorp.com/terraform/internals/json-format)
+
 ## Render a view to SVG offline
 
 Prepare the renderer assets once on a networked machine.

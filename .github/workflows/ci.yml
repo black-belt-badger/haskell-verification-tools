@@ -9,7 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -141,6 +141,17 @@ jobs:
         with:
           name: kubernetes-deployment-evidence
           path: ${{ runner.temp }}/kubernetes-deployment-evidence
+          if-no-files-found: error
+          retention-days: 7
+      - name: Replay Terraform C4 deployment views offline
+        run: |
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          timeout -k 5s 240s ./checks/terraform-deployment/replay.sh --local "$RUNNER_TEMP/diagram-assets" "$RUNNER_TEMP/terraform-deployment-evidence"
+      - name: Retain Terraform deployment views and omission evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: terraform-deployment-evidence
+          path: ${{ runner.temp }}/terraform-deployment-evidence
           if-no-files-found: error
           retention-days: 7
       - name: Prepare pinned SEC/EDGAR and Ollama archive reviewers
