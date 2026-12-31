@@ -5,6 +5,7 @@ module Main (main) where
 import Bundles (treeFiles, unpackBundle, writeBundle)
 import Control.Exception (IOException, catch, try)
 import Control.Monad (foldM, forM_, unless, when)
+import Coverage (checkCoverage)
 import Data.Aeson (FromJSON(..), eitherDecodeFileStrict', withObject, (.:), (.:?))
 import qualified Data.ByteString as BS
 import Data.Char (isDigit, toLower)
@@ -449,6 +450,12 @@ run ["check-markdown", directory] = checkMarkdown directory
 run ("--policy":file:command:args) = do
   policy <- either fail pure =<< eitherDecodeFileStrict' file
   case (command, args) of
+    ("check-coverage", descriptor:component:revision:target:compiler:options) -> do
+      let Policy _ packages _ _ = policy
+          modulesFor name = case filter ((== name) . packageName) packages of
+            [entry] -> pure (publicModules entry)
+            _ -> fail ("Expected exactly one policy package named " ++ name)
+      checkCoverage modulesFor descriptor component revision target compiler options
     ("pack", source:generated:output:options) -> do
       PackOptions private base <- packOptions (PackOptions Nothing "4.20.2.0") options
       packBundle policy source generated output private base
@@ -458,6 +465,7 @@ run _ = usage
 
 usage :: IO a
 usage = die ("Usage: haddock-bundles check-markdown ROOT\n" ++
+             "       haddock-bundles --policy FILE check-coverage DESCRIPTOR COMPONENT REVISION TARGET COMPILER [--flag NAME=BOOL] [--exclude MODULE] [--generated DIRECTORY]\n" ++
              "       haddock-bundles --policy FILE pack SOURCE GENERATED OUTPUT [--private-source FILE] [--base-version VERSION]\n" ++
              "       haddock-bundles --policy FILE check ARCHIVE... [--regression]")
 

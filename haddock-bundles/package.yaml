@@ -6,4 +6,4 @@ executables:
     main: Main.hs
     source-dirs: app
     ghc-options: -Wall -Wcompat -Werror
-    dependencies: [aeson, base, bytestring, containers, directory, filepath, process, tagsoup, tar, temporary, text, unix, xml-conduit, zlib]
+    dependencies: [Cabal, aeson, base, bytestring, containers, directory, filepath, process, tagsoup, tar, temporary, text, unix, xml-conduit, zlib]
