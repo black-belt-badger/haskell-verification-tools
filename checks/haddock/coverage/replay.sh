@@ -19,7 +19,7 @@ extra-deps:
   commit: '$revision'
   subdirs: [haddock-bundles]
 EOF
-  stack --system-ghc --no-install-ghc ls dependencies > dependencies
+  stack --system-ghc --no-install-ghc build haddock-bundles
   grep -Fx "    commit: $revision" stack.yaml.lock
   grep -Fx '    subdir: haddock-bundles' stack.yaml.lock
   diff -u <(sed -n '/^snapshots:/,$p' "$root/stack.yaml.lock") <(sed -n '/^snapshots:/,$p' stack.yaml.lock)
