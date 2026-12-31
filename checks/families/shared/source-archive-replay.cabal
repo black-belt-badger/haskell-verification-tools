@@ -1,0 +1,12 @@
+cabal-version: 3.0
+name: source-archive-replay
+version: 0.1.0.0
+build-type: Simple
+
+executable source-archive-replay
+  main-is: Main.hs
+  other-modules: SourceArchive
+  default-language: Haskell2010
+  cpp-options: -DSHARED_ARCHIVE
+  ghc-options: -Wall -Wcompat -Werror -threaded
+  build-depends: base, bytestring, directory, filepath, process, source-archive, temporary, unix, zlib

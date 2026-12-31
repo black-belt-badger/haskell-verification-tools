@@ -110,7 +110,7 @@ does not measure a cold dependency install.
 
 | Shared capability | What the repository still supplies |
 | --- | --- |
-| [Archive inventory](../../archive-inventory/README.md) and read measurements | An independent manifest, trusted digest, budgets and mode policy. Decoding and staging still live in the two reviewers. See [#66](https://github.com/black-belt-badger/haskell-verification-tools/issues/66). |
+| [Source archive review](../../source-archive/README.md), [inventory](../../archive-inventory/README.md) and read measurements | An independent manifest, trusted digest and selection of the family policy. The shared reader implements both source-package policies. |
 | [Cabal origin](../../cabal-origin/README.md) | Source kind, plan root, component edges, release revisions, expected receipts and final executable assertions. Use `FromArchive` for a staged local tarball and `FromHackage` for an indexed dependency. |
 | [Haddock bundles](../../haddock-bundles/README.md) | Intended module set, private pages, required sections and permitted external links. Check the unpacked source and paired rendered bundles independently. |
 | [Quint](../../quint-tlc/README.md), [interactive processes](../../interactive-process/README.md) and [Python guard](../../python-guard/README.md) | Models, protocol verdicts, terminal tests and reviewed migration exceptions. [Rollout summaries](../../rollout-summary/README.md) report adoption from GitHub relationships. |
