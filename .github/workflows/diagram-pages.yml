@@ -7,6 +7,10 @@ on:
         description: Full Common tooling SHA used to build plan-diagrams
         required: true
         type: string
+      include-c4:
+        description: Include the C4 project artifact from the same push run
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -62,6 +66,15 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.include-c4
+        with:
+          name: c4-pages-source
+          path: ${{ runner.temp }}/c4-pages-source
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: black-belt-badger/haskell-verification-tools
@@ -78,18 +91,29 @@ jobs:
         env:
           REPOSITORY_VISIBILITY: ${{ steps.destination.outputs.visibility }}
           SITE_PUBLIC: ${{ steps.destination.outputs.public }}
+          INCLUDE_C4: ${{ inputs.include-c4 }}
         shell: bash
         run: |
           set -euo pipefail
           IFS=$'\n\t'
           export PATH="$JAVA_HOME_21_X64/bin:$PATH"
           bundle="$RUNNER_TEMP/diagram-pages-source"
-          jq -er '
-            if (.roots | type == "array" and length > 0 and length <= 32) then
-              [.roots[].input.repository |
-                if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}/[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}$")
-                then . else error("Invalid member repository name") end] | unique[]
-            else error("Invalid project roots") end' "$bundle/evidence.json" > "$RUNNER_TEMP/page-members"
+          inputs=("$bundle/evidence.json")
+          c4=()
+          if [[ "$INCLUDE_C4" == true ]]; then
+            inputs+=("$RUNNER_TEMP/c4-pages-source/evidence.json")
+            c4=(--c4 "$RUNNER_TEMP/c4-pages-source")
+          fi
+          jq -ers '
+            def repositories:
+              if .kind == "project-overview" and (.roots | type == "array" and length > 0 and length <= 32)
+              then .roots[].input.repository
+              elif .kind == "c4-project" and (.scenarios | type == "array" and length > 0 and length <= 16)
+              then .scenarios[] | (.build, .runtime, .libraries[]) | .repository
+              else error("Invalid project roots") end;
+            [.[] | repositories |
+              if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}/[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}$")
+              then . else error("Invalid member repository name") end] | unique[]' "${inputs[@]}" > "$RUNNER_TEMP/page-members"
           public_members='{}'
           while IFS= read -r member; do
             if [[ "${member,,}" == "${GITHUB_REPOSITORY,,}" ]]; then continue; fi
@@ -106,7 +130,7 @@ jobs:
           mkdir "$RUNNER_TEMP/diagram-assets"
           ./checks/diagram-svg/prepare.sh "$RUNNER_TEMP/diagram-assets"
           stack --system-ghc --no-install-ghc --lock-file error-on-write run plan-diagrams -- \
-            pages "$bundle" "$receipt" "$RUNNER_TEMP/diagram-assets" "$RUNNER_TEMP/diagram-site"
+            pages "$bundle" "$receipt" "$RUNNER_TEMP/diagram-assets" "$RUNNER_TEMP/diagram-site" "${c4[@]}"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: ${{ runner.temp }}/diagram-site

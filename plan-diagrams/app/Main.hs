@@ -115,7 +115,8 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
-    ["pages", bundle, receipt, assets, destination] -> pages bundle receipt assets destination
+    ["pages", bundle, receipt, assets, destination] -> pages bundle Nothing receipt assets destination
+    ["pages", bundle, receipt, assets, destination, "--c4", c4] -> pages bundle (Just c4) receipt assets destination
     ["compose", "--write", project, catalog, artifacts, assets] ->
       publishOverview WriteTree project catalog artifacts assets
     ["compose", "--check", project, catalog, artifacts, assets] ->
@@ -153,7 +154,7 @@ main = do
               "       plan-diagrams compose (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR\n" ++
               "       plan-diagrams compose-c4 CATALOG ARTIFACT_ROOT ASSET_DIR NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams compose-c4 (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR\n" ++
-              "       plan-diagrams pages PROJECT_BUNDLE VISIBILITY_RECEIPT ASSET_DIR NEW_SITE_DIR")
+              "       plan-diagrams pages PROJECT_BUNDLE VISIBILITY_RECEIPT ASSET_DIR NEW_SITE_DIR [--c4 C4_BUNDLE]")
 
 publishOverview :: Publication -> FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 publishOverview mode project catalog artifacts assets = do

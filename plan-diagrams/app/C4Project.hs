@@ -104,7 +104,7 @@ composeScenario artifacts assets libraries runs (Scenario app runtime run track)
                        (key,candidates) <- links, length candidates /= 1]
       index = object ["name" .= name app, "build" .= buildProvenance, "runtime" .= provenance, "root" .= root,
         "run" .= run, "track" .= track, "libraries" .= map snd matches, "libraryOmissions" .= unavailable,
-        "evidence" .= (relative </> "evidence.json"), "diagram" .=
+        "evidence" .= (relative </> "evidence.json"), "renderSha256" .= renderPin, "diagram" .=
           if rendered then Just (relative </> "c4-dynamic.svg") else Nothing]
       summary = ["## " ++ name app, "",
         "[Run evidence](" ++ relative </> "evidence.json" ++ ") · [Executable build](" ++
