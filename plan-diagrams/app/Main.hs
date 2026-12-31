@@ -4,6 +4,7 @@
 module Main (main) where
 
 import Build (ComponentInput(..), Destination(..), Input(..), buildViews)
+import C4 (c4Source, c4View)
 import Composition (compose)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
@@ -160,6 +161,9 @@ projectView project captures revision input destination = case input of
   Sequence transcript run -> do
     (evidence, source') <- sequenceView (captures </> transcript) revision run
     writeOutputs destination evidence [("sequence.puml", diagram) | Just diagram <- [source']]
+  C4 view sourceCapture -> do
+    (evidence, source') <- c4View view revision (fmap (\(file, run) -> (captures </> file, run)) sourceCapture)
+    writeOutputs destination evidence [(c4Source view ++ ".puml", diagram) | Just diagram <- [source']]
   where
     withComponent (ComponentInput file name component configuration) action = do
       (plan, unit, selected) <- selection (captures </> file) project name component configuration revision

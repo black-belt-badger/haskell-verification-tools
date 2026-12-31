@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "sourceRevision": "f5d91574049de275b1016fc0dad6134c081a8ef3",
+  "views": [
+    {
+      "name": "shared-dependencies",
+      "kind": "dependencies",
+      "plan": "plan.json",
+      "package": "hekate-shared",
+      "component": "lib",
+      "configuration": "hekate-cabal-default"
+    },
+    {
+      "name": "library",
+      "kind": "c4-containers"
+    },
+    {
+      "name": "nov-containers",
+      "kind": "c4-containers",
+      "transcript": "nov.json",
+      "run": "hekate-package-display-nov"
+    },
+    {
+      "name": "nov-dynamic",
+      "kind": "c4-dynamic",
+      "transcript": "nov.json",
+      "run": "hekate-package-display-nov",
+      "track": "relay"
+    },
+    {
+      "name": "jul-containers",
+      "kind": "c4-containers",
+      "transcript": "jul.json",
+      "run": "hekate-package-display-jul"
+    },
+    {
+      "name": "jul-dynamic",
+      "kind": "c4-dynamic",
+      "transcript": "jul.json",
+      "run": "hekate-package-display-jul",
+      "track": "relay"
+    }
+  ]
+}

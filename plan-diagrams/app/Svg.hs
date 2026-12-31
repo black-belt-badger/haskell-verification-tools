@@ -2,6 +2,7 @@
 
 module Svg (renderSvg) where
 
+import C4 (c4Input)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
 import Data.Aeson (Value, eitherDecodeStrict', encode, object, (.=))
@@ -106,17 +107,21 @@ xmlText = concatMap (\c -> case c of
 
 renderSvg :: FilePath -> FilePath -> FilePath -> IO ()
 renderSvg assets view destination = do
-  let choices = [("dependencies", "n"), ("modules", "m"), ("sequence", "p")]
+  let choices = [("dependencies", "n"), ("modules", "m"), ("sequence", "p"),
+                 ("c4-containers", "c4"), ("c4-dynamic", "c4")]
   found <- traverse (\(name,prefix) -> do
     present <- doesFileExist (view </> name ++ ".puml")
     pure [(name,prefix) | present]) choices
   (name, prefix) <- case concat found of
     [choice] -> pure choice
-    _ -> fail "Expected exactly one generated dependencies.puml, modules.puml or sequence.puml"
+    _ -> fail "Expected exactly one generated PlantUML view"
   original <- readBounded mib (view </> name ++ ".puml")
   evidence <- readBounded (8 * mib) (view </> "evidence.json")
   _ <- either (fail . ("Invalid view evidence: " ++)) pure (eitherDecodeStrict' evidence :: Either String Value)
-  let prepare = if prefix == "p" then sequenceInput else restricted prefix
+  let prepare = case prefix of
+        "p" -> sequenceInput
+        "c4" -> c4Input name
+        _ -> restricted prefix
   input <- maybe (fail "Unsupported PlantUML input outside the generated diagram format") pure (prepare original)
   java <- findExecutable "java" >>= maybe (fail "Java 21 is required to render SVG") makeAbsolute
   withSystemTempDirectory "plan-svg" $ \temporary -> do
