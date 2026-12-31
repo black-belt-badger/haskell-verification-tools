@@ -1,4 +1,4 @@
 snapshot: lts-24.67
 compiler: ghc-9.10.3
 require-stack-version: "== 3.11.1"
-packages: [quint-tlc, archive-read-check, python-guard, haddock-bundles, archive-inventory, cabal-origin, interactive-process, rollout-summary, source-archive]
+packages: [quint-tlc, archive-read-check, python-guard, haddock-bundles, archive-inventory, cabal-origin, interactive-process, rollout-summary, source-archive, plan-diagrams]

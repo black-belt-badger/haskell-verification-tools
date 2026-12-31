@@ -1,0 +1,119 @@
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TupleSections #-}
+
+module Main (main) where
+
+import Control.Exception (bracketOnError)
+import Control.Monad (unless)
+import Data.Aeson (Value, encode, object, (.=))
+import qualified Data.ByteString as B
+import qualified Data.ByteString.Lazy as L
+import Data.Char (isAscii, isAlphaNum, isHexDigit)
+import Data.List (isPrefixOf)
+import qualified Data.Map.Strict as M
+import qualified Data.Set as S
+import System.Directory (createDirectory, makeAbsolute, removePathForcibly)
+import System.Environment (getArgs)
+import System.Exit (die)
+import System.FilePath ((</>))
+import System.IO (IOMode(ReadMode), withBinaryFile)
+import Verification.Cabal.Plan
+
+-- The plan names dependency units. Only select a component on a dependency
+-- when exactly one component of the recorded dependency kind can match.
+data Key = Key UnitId (Maybe String) deriving (Eq, Ord)
+data Kind = Library | Executable deriving (Eq, Ord)
+data Edge = Edge Key Kind Key deriving (Eq, Ord)
+data Node = Node Unit [String]
+type Graph = (M.Map Key Node, S.Set Edge)
+
+field :: Kind -> String
+field Library = "depends"
+field Executable = "exe-depends"
+
+matches :: Kind -> Component -> Bool
+matches Library c = componentName c == "lib" || "lib:" `isPrefixOf` componentName c
+matches Executable c = "exe:" `isPrefixOf` componentName c
+
+buildGraph :: Plan -> Unit -> Component -> Either String (Key, Graph)
+buildGraph plan rootUnit rootComponent =
+  (root,) <$> visit M.empty S.empty [(root, rootUnit, [], Just rootComponent)]
+  where
+    root = Key (unitId rootUnit) (Just (componentName rootComponent))
+    visit visited edges [] = Right (visited, edges)
+    visit visited edges ((key, unit, candidates, component):pending)
+      | M.member key visited = visit visited edges pending
+      | otherwise = do
+          let children c = [(Library, d) | d <- S.toAscList (depends c)] ++
+                           [(Executable, d) | d <- S.toAscList (exeDepends c)]
+          references <- traverse resolve (maybe [] children component)
+          let nextEdges = S.fromList [Edge key kind child | (kind, (child, _, _, _)) <- references]
+          visit (M.insert key (Node unit candidates) visited) (edges <> nextEdges)
+                (map snd references ++ pending)
+    resolve (kind, ident) = do
+      unit <- maybe (Left ("Unknown dependency " ++ ident)) Right (M.lookup ident (units plan))
+      let candidates = filter (matches kind) (components unit)
+      pure (kind, case candidates of
+        [c] -> (Key ident (Just (componentName c)), unit, [], Just c)
+        _ -> (Key ident Nothing, unit, S.toAscList (S.fromList (map componentName (components unit))), Nothing))
+
+source :: Origin -> Value
+source PreExisting = object ["kind" .= ("pre-existing" :: String)]
+source (Checkout _) = object ["kind" .= ("checkout" :: String)]
+source (LocalTar _ digest) = object ["kind" .= ("local-tar" :: String), "sha256" .= show digest]
+source (Git _ revision digest) =
+  object ["kind" .= ("git" :: String), "revision" .= revision, "sha256" .= show digest]
+source (Hackage _ digest descriptor) =
+  object ["kind" .= ("hackage" :: String), "sha256" .= show digest, "descriptorSha256" .= show descriptor]
+
+outputs :: Plan -> String -> String -> Key -> Graph -> (Value, String)
+outputs plan label revision root (nodes, edges) = (index, diagram)
+  where
+    aliases = M.fromAscList (zip (M.keys nodes) ["n" ++ show n | n <- [1 :: Int ..]])
+    alias k = aliases M.! k
+    direct = S.fromList [to | Edge from _ to <- S.toAscList edges, from == root]
+    indirect = M.keysSet nodes S.\\ S.insert root direct
+    node k@(Key ident part) (Node u candidates) =
+      object [ "id" .= alias k, "unit" .= ident, "component" .= part
+             , "package" .= packageName u, "version" .= packageVersion u
+             , "flags" .= unitFlags u, "buildStyle" .= fmap show (buildStyle u)
+             , "source" .= source (origin u), "componentCandidates" .= candidates ]
+    edge (Edge from kind to) =
+      object ["from" .= alias from, "to" .= alias to, "planField" .= field kind]
+    index = object
+      [ "schema" .= (1 :: Int), "configuration" .= label, "checkoutRevision" .= revision
+      , "cabalVersion" .= cabalVersion plan, "compiler" .= compilerId plan
+      , "compilerAbi" .= compilerAbi plan, "platform" .= platform plan
+      , "root" .= alias root, "nodes" .= [node k n | (k,n) <- M.toAscList nodes]
+      , "directEdges" .= map edge (S.toAscList edges)
+      , "indirectFromRoot" .= map alias (S.toAscList indirect)
+      , "omissions" .= [object ["node" .= alias k, "reason" .= ("ambiguous dependency component" :: String)]
+                        | k@(Key _ Nothing) <- M.keys nodes] ]
+    -- Display fields come from validated Cabal identifiers, a dotted
+    -- version, or the checked configuration argument. No user markup.
+    nodeLine (k@(Key _ part), Node u _) = "component \"" ++ packageName u ++ " " ++ packageVersion u ++
+      "\\n" ++ maybe "unit only" id part ++ "\" as " ++ alias k ++
+      if k == root then " <<selected>>" else ""
+    edgeLine (Edge from kind to) = alias from ++ " --> " ++ alias to ++ " : " ++ field kind
+    diagram = unlines $ ["@startuml", "title " ++ label ++ " / " ++ compilerId plan] ++
+      map nodeLine (M.toAscList nodes) ++ map edgeLine (S.toAscList edges) ++ ["@enduml"]
+
+main :: IO ()
+main = do
+  args <- getArgs
+  case args of
+    [file, project, name, component, configuration, revision, destination] -> do
+      let safe ch = isAscii ch && (isAlphaNum ch || ch `elem` ("-_.+" :: String))
+      unless (not (null configuration) && all safe configuration) (die "Invalid configuration label")
+      unless (length revision == 40 && all isHexDigit revision) (die "Expected a full checkout Git revision")
+      projectRoot <- makeAbsolute project
+      bytes <- withBinaryFile file ReadMode $ \handle -> B.hGet handle (8 * 1024 * 1024 + 1)
+      unless (B.length bytes <= 8 * 1024 * 1024) (die "Cabal plan exceeds 8 MiB")
+      plan <- either die pure (decodePlanAt projectRoot bytes)
+      (unit, selected) <- either die pure (select plan name component)
+      (root, graph) <- either die pure (buildGraph plan unit selected)
+      let (evidence, plantuml) = outputs plan configuration revision root graph
+      bracketOnError (createDirectory destination) (const (removePathForcibly destination)) $ \_ -> do
+        L.writeFile (destination </> "evidence.json") (encode evidence <> "\n")
+        writeFile (destination </> "dependencies.puml") plantuml
+    _ -> die "Usage: plan-diagrams PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA NEW_OUTPUT_DIR"
