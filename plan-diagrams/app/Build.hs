@@ -13,7 +13,7 @@ import Data.List (sortOn)
 import qualified Data.Set as S
 import Data.Version (showVersion)
 import qualified Paths_plan_diagrams as Package
-import Publication (Publication, withPublication)
+import Publication (Publication, Scope(Repository), withPublication)
 import SequenceSyntax (token)
 import Svg (renderSvg)
 import System.Directory (canonicalizePath, createDirectory, doesFileExist, doesPathExist, pathIsSymbolicLink, removePathForcibly, renameDirectory)
@@ -87,7 +87,7 @@ buildViews root recipe revision assets destination command args projectView = do
   assetDir <- canonicalizePath assets
   let generate = stageViews project assetDir
   case destination of
-    Versioned mode -> withPublication mode project (generate True sourceRevision bytes views)
+    Versioned mode -> withPublication Repository mode project (generate True sourceRevision bytes views)
     Fresh requested -> do
       let target = dropTrailingPathSeparator requested
       parent <- canonicalizePath (takeDirectory target)

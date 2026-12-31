@@ -2,10 +2,11 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Publication (Publication(..), withPublication) where
+module Publication (Publication(..), Scope(..), withPublication) where
 
 import Control.Monad (unless)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Char8 as C
 import qualified Data.Set as S
 #if defined(linux_HOST_OS)
 import Foreign.C.Error (throwErrnoIfMinus1_)
@@ -23,9 +24,13 @@ import System.IO.Temp (withTempDirectory)
 import System.Posix.Files (fileMode, getSymbolicLinkStatus, intersectFileModes, isDirectory, isRegularFile, nullFileMode, ownerExecuteMode)
 
 data Publication = WriteTree | CheckTree
+data Scope = Repository | Project
 
-notice :: B.ByteString
-notice = "# Generated diagrams\n\nRegenerate with the repository's plan-diagrams build --write command.\n"
+notice :: Scope -> B.ByteString
+notice scope = C.pack ("# Generated diagrams\n\nRegenerate with the repository's plan-diagrams " ++ command ++ " --write command.\n")
+  where command = case scope of
+          Repository -> "build"
+          Project -> "compose"
 
 data Entry = Directory | Regular Bool | Other deriving (Eq)
 
@@ -43,33 +48,37 @@ matches path expected = do
   actual <- withBinaryFile path ReadMode $ \handle -> B.hGet handle (B.length expected + 1)
   pure (actual == expected)
 
-withPublication :: Publication -> FilePath -> (FilePath -> IO ()) -> IO ()
-withPublication mode project generate = withTempDirectory project ".diagram-publication" $ \work -> do
+withPublication :: Scope -> Publication -> FilePath -> (FilePath -> IO ()) -> IO ()
+withPublication scope mode project generate = withTempDirectory project ".diagram-publication" $ \work -> do
   let staged = work </> "diagrams"
       derived = project </> "derived"
-      repo = derived </> "repo"
-      target = repo </> "diagrams"
+      subtree = case scope of
+        Repository -> "repo"
+        Project -> "project"
+      parent = derived </> subtree
+      target = parent </> "diagrams"
+      relativeTarget = "derived" </> subtree </> "diagrams"
   generate staged
-  B.writeFile (staged </> "README.md") notice
+  B.writeFile (staged </> "README.md") (notice scope)
   case mode of
     CheckTree -> do
       checkParent derived
-      checkParent repo
+      checkParent parent
       drift <- differences staged target ""
-      unless (null drift) (die (unlines ("Diagram drift in derived/repo/diagrams" : drift)))
+      unless (null drift) (die (unlines (("Diagram drift in " ++ relativeTarget) : drift)))
     WriteTree -> do
       createParent derived
-      createParent repo
+      createParent parent
       existing <- entry target
       case existing of
         Nothing -> moveTree False staged target
         Just Directory -> do
           let marker = target </> "README.md"
           kind <- entry marker
-          owned <- if kind == Just (Regular False) then matches marker notice else pure False
-          unless owned (die "Refusing to replace an unmarked derived/repo/diagrams tree")
+          owned <- if kind == Just (Regular False) then matches marker (notice scope) else pure False
+          unless owned (die ("Refusing to replace an unmarked " ++ relativeTarget ++ " tree"))
           moveTree True staged target
-        Just _ -> die "Expected derived/repo/diagrams to be an owned directory"
+        Just _ -> die ("Expected " ++ relativeTarget ++ " to be an owned directory")
   where
     checkParent path = do
       kind <- entry path

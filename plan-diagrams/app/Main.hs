@@ -4,6 +4,7 @@
 module Main (main) where
 
 import Build (ComponentInput(..), Destination(..), Input(..), buildViews)
+import Composition (compose)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
 import Data.Aeson (Value, encode, object, (.=))
@@ -14,8 +15,8 @@ import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Modules (moduleView)
-import Publication (Publication(..))
-import System.Directory (createDirectory, makeAbsolute, removePathForcibly)
+import Publication (Publication(..), Scope(Project), withPublication)
+import System.Directory (canonicalizePath, createDirectory, makeAbsolute, removePathForcibly)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.FilePath ((</>))
@@ -107,6 +108,11 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
+    ["compose", "--write", project, catalog, artifacts, assets] ->
+      publishOverview WriteTree project catalog artifacts assets
+    ["compose", "--check", project, catalog, artifacts, assets] ->
+      publishOverview CheckTree project catalog artifacts assets
+    ["compose", catalog, artifacts, assets, destination] -> compose catalog artifacts assets destination
     "build":"--write":project:recipe:revision:assets:"--":command:arguments ->
       buildViews project recipe revision assets (Versioned WriteTree) command arguments projectView
     "build":"--check":project:recipe:revision:assets:"--":command:arguments ->
@@ -129,7 +135,14 @@ main = do
               "       plan-diagrams sequence TRANSCRIPT CHECKOUT_SHA RUN NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams render ASSET_DIR VIEW_DIR NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams build PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR NEW_OUTPUT_DIR -- COMMAND [ARG ...]\n" ++
-              "       plan-diagrams build (--write | --check) PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR -- COMMAND [ARG ...]")
+              "       plan-diagrams build (--write | --check) PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR -- COMMAND [ARG ...]\n" ++
+              "       plan-diagrams compose CATALOG ARTIFACT_ROOT ASSET_DIR NEW_OUTPUT_DIR\n" ++
+              "       plan-diagrams compose (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR")
+
+publishOverview :: Publication -> FilePath -> FilePath -> FilePath -> FilePath -> IO ()
+publishOverview mode project catalog artifacts assets = do
+  root <- canonicalizePath project
+  withPublication Project mode root (compose catalog artifacts assets)
 
 projectView :: FilePath -> FilePath -> String -> Input -> FilePath -> IO ()
 projectView project captures revision input destination = case input of
