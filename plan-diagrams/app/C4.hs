@@ -1,13 +1,14 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module C4 (C4View(..), c4Source, c4View, c4Input) where
+module C4 (C4View(..), c4Source, c4View, c4Input, c4Include,
+           quoted, macro, relationship, composeIdentifier, composeImage, composeConditions) where
 
 import Control.Monad (guard, unless)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson.Types (Pair)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
-import Data.Char (isDigit)
+import Data.Char (isAscii, isAlphaNum, isDigit, isHexDigit)
 import Data.List (intercalate, isPrefixOf, sortOn, stripPrefix)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
@@ -21,9 +22,10 @@ c4Source :: C4View -> String
 c4Source Containers = "c4-containers"
 c4Source (Dynamic _) = "c4-dynamic"
 
-include :: String -> String
-include "c4-dynamic" = "!include <C4/C4_Dynamic>"
-include _ = "!include <C4/C4_Container>"
+c4Include :: String -> String
+c4Include "c4-dynamic" = "!include <C4/C4_Dynamic>"
+c4Include "c4-compose" = "!include <C4/C4_Deployment>"
+c4Include _ = "!include <C4/C4_Container>"
 
 data Message = Message String Event String String String
 -- Track, original event, sender, recipient and display label.
@@ -79,7 +81,7 @@ c4View mode revision source = case source of
             (from,to) <- S.toAscList (S.fromList [(a,b) | Message _ _ a b _ <- accepted])]
           Dynamic _ -> [relationship (alias from) (alias to) (show step ++ ". " ++ label) binding |
             (step,Message _ _ from to label) <- numbered accepted]
-        diagram = unlines (["@startuml", include (c4Source mode), "title " ++ scenario ++ " / " ++ suffix] ++
+        diagram = unlines (["@startuml", c4Include (c4Source mode), "title " ++ scenario ++ " / " ++ suffix] ++
                    map (\person -> macro "Container" [alias person, quoted person, quoted "Observed test process"]) participants ++
                    statements ++ ["@enduml"])
     pure (evidence capture processes relations missing, if null participants then Nothing else Just diagram)
@@ -110,16 +112,35 @@ macro name args = name ++ "(" ++ intercalate ", " args ++ ")"
 relationship :: String -> String -> String -> String -> String
 relationship from to label binding = macro "Rel" [from,to,quoted label,quoted binding]
 
+composeConditions :: [String]
+composeConditions = ["service_started","service_healthy","service_completed_successfully"]
+
+composeIdentifier :: String -> Bool
+composeIdentifier value = not (null value) &&
+  all (\c -> isAscii c && (isAlphaNum c || elem c ("-._" :: String))) value
+
+composeImage :: String -> Bool
+composeImage ref = length ref <= 512 && case break (== '@') ref of
+  (tag, []) -> validName tag
+  (tag, '@':suffix) | Just hash <- stripPrefix "sha256:" suffix ->
+    validName tag && length hash == 64 && all isHexDigit hash
+  _ -> False
+  where
+    validName (first:rest) = asciiName first && all (\c -> asciiName c || elem c ("._/:-" :: String)) rest
+    validName [] = False
+    asciiName c = isAscii c && isAlphaNum c
+
 -- Only the exact bundled C4 include and generated macro calls pass.
 -- Source text cannot choose a style, a URL, a sprite, or another include.
 c4Input :: String -> B.ByteString -> Maybe B.ByteString
 c4Input kind bytes = case lines (C.unpack bytes) of
-  "@startuml":library:title:rest | library == include kind, "@enduml":body <- reverse rest -> do
+  "@startuml":library:title:rest | library == c4Include kind, "@enduml":body <- reverse rest -> do
     case words title of
       ["title",scenario,"/",scope] -> guard (all token [scenario,scope] && title == unwords (words title))
       _ -> Nothing
-    let (nodes,edges) = span ("Container(" `isPrefixOf`) (reverse body)
-    ids <- traverse container nodes
+    let nodeMacro = if kind == "c4-compose" then "Deployment_Node" else "Container"
+        (nodes,edges) = span ((nodeMacro ++ "(") `isPrefixOf`) (reverse body)
+    ids <- traverse (node nodeMacro) nodes
     let aliases = S.fromList ids
     guard (not (null ids) && S.size aliases == length ids)
     guard (and (zipWith (edge aliases) [1 :: Int ..] edges))
@@ -127,14 +148,25 @@ c4Input kind bytes = case lines (C.unpack bytes) of
                           nodes ++ edges ++ ["@enduml"])))
   _ -> Nothing
   where
-    container line = case arguments "Container" line of
+    node "Deployment_Node" line = case arguments "Deployment_Node" line of
+      Just [ident,label,"\"Compose service\""] | validAlias ident && composeLabel label -> Just ident
+      Just [ident,label,"\"Compose service\"",description]
+        | validAlias ident && composeLabel label
+        , Just image <- unquote description >>= stripPrefix "Image "
+        , composeImage image -> Just ident
+      _ -> Nothing
+    node _ line = case arguments "Container" line of
       Just [ident,label,"\"Observed test process\""] | validAlias ident && quotedToken label -> Just ident
       _ -> Nothing
     validAlias ('c':first:rest) = first >= '1' && first <= '9' && all isDigit rest
     validAlias _ = False
     edge aliases n line = case arguments "Rel" line of
       Just [from,to,label,binding] -> from /= to && all (\name -> S.member name aliases) [from,to] &&
-        quotedToken binding && if kind == "c4-dynamic" then dynamic n label else label == quoted "Observed protocol traffic"
+        case kind of
+          "c4-compose" -> elem binding (map quoted ["Required","Optional"]) &&
+            elem label (map (quoted . ("Startup " ++)) composeConditions)
+          "c4-dynamic" -> quotedToken binding && dynamic n label
+          _ -> quotedToken binding && label == quoted "Observed protocol traffic"
       _ -> False
     dynamic n label = case unquote label >>= stripPrefix (show n ++ ". ") of
       Just "reply" -> True
@@ -143,6 +175,7 @@ c4Input kind bytes = case lines (C.unpack bytes) of
         _ -> False
       _ -> False
     quotedToken = maybe False token . unquote
+    composeLabel = maybe False composeIdentifier . unquote
     unquote ('"':rest) | '"':value <- reverse rest = Just (reverse value)
     unquote _ = Nothing
     arguments name line = do

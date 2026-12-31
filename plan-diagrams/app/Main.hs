@@ -5,6 +5,7 @@ module Main (main) where
 
 import Build (ComponentInput(..), Destination(..), Input(..), buildViews)
 import C4 (c4Source, c4View)
+import ComposeDeployment (composeDeployment)
 import Composition (compose)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
@@ -164,6 +165,9 @@ projectView project captures revision input destination = case input of
   C4 view sourceCapture -> do
     (evidence, source') <- c4View view revision (fmap (\(file, run) -> (captures </> file, run)) sourceCapture)
     writeOutputs destination evidence [(c4Source view ++ ".puml", diagram) | Just diagram <- [source']]
+  ComposeDeployment file scope -> do
+    (evidence, diagram) <- composeDeployment (captures </> file) revision scope
+    writeOutputs destination evidence [("c4-compose.puml", source') | Just source' <- [diagram]]
   where
     withComponent (ComponentInput file name component configuration) action = do
       (plan, unit, selected) <- selection (captures </> file) project name component configuration revision

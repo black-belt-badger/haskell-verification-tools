@@ -1,0 +1,63 @@
+{
+  "name": "hekate-fixture",
+  "networks": {
+    "default": {
+      "name": "hekate-fixture_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "buyer": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "EXAMPLE_TOKEN": "COMPOSE_PRIVATE_SENTINEL"
+      },
+      "image": "hekate-fixture/buyer:offline",
+      "networks": {
+        "default": null
+      },
+      "depends_on": {
+        "seller": {
+          "condition": "service_healthy",
+          "required": true
+        },
+        "test-double": {
+          "condition": "service_completed_successfully",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 8080,
+          "published": "8080",
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "seller": {
+      "command": null,
+      "entrypoint": null,
+      "image": "localhost:5000/hekate-fixture/seller:offline",
+      "networks": {
+        "default": null
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "true"
+        ]
+      }
+    },
+    "unrelated": {
+      "command": null,
+      "entrypoint": null,
+      "image": "hekate-fixture/unrelated:offline",
+      "networks": {
+        "default": null
+      }
+    }
+  }
+}

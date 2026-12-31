@@ -108,7 +108,7 @@ xmlText = concatMap (\c -> case c of
 renderSvg :: FilePath -> FilePath -> FilePath -> IO ()
 renderSvg assets view destination = do
   let choices = [("dependencies", "n"), ("modules", "m"), ("sequence", "p"),
-                 ("c4-containers", "c4"), ("c4-dynamic", "c4")]
+                 ("c4-containers", "c4"), ("c4-dynamic", "c4"), ("c4-compose", "c4")]
   found <- traverse (\(name,prefix) -> do
     present <- doesFileExist (view </> name ++ ".puml")
     pure [(name,prefix) | present]) choices
