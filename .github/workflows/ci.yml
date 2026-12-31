@@ -151,6 +151,8 @@ jobs:
           mkdir "$RUNNER_TEMP/haddock-coverage"
           ./checks/haddock/coverage/prepare.sh "$RUNNER_TEMP/haddock-coverage"
           timeout -k 5s 240s ./checks/haddock/coverage/replay.sh "$RUNNER_TEMP/haddock-coverage"
+      - name: Replay published documentation links offline
+        run: timeout -k 5s 240s ./checks/haddock/published/replay.sh
   cabal-origin:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
