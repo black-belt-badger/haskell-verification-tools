@@ -12,6 +12,7 @@ import Data.Char (isAscii, isAlphaNum, isHexDigit)
 import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import Modules (moduleView)
 import System.Directory (createDirectory, makeAbsolute, removePathForcibly)
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -103,17 +104,29 @@ main = do
   args <- getArgs
   case args of
     [file, project, name, component, configuration, revision, destination] -> do
-      let safe ch = isAscii ch && (isAlphaNum ch || ch `elem` ("-_.+" :: String))
-      unless (not (null configuration) && all safe configuration) (die "Invalid configuration label")
-      unless (length revision == 40 && all isHexDigit revision) (die "Expected a full checkout Git revision")
-      projectRoot <- makeAbsolute project
-      bytes <- withBinaryFile file ReadMode $ \handle -> B.hGet handle (8 * 1024 * 1024 + 1)
-      unless (B.length bytes <= 8 * 1024 * 1024) (die "Cabal plan exceeds 8 MiB")
-      plan <- either die pure (decodePlanAt projectRoot bytes)
-      (unit, selected) <- either die pure (select plan name component)
+      (plan, unit, selected) <- selection file project name component configuration revision
       (root, graph) <- either die pure (buildGraph plan unit selected)
-      let (evidence, plantuml) = outputs plan configuration revision root graph
-      bracketOnError (createDirectory destination) (const (removePathForcibly destination)) $ \_ -> do
-        L.writeFile (destination </> "evidence.json") (encode evidence <> "\n")
-        writeFile (destination </> "dependencies.puml") plantuml
-    _ -> die "Usage: plan-diagrams PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA NEW_OUTPUT_DIR"
+      writeView destination "dependencies.puml" (outputs plan configuration revision root graph)
+    ["modules", file, project, name, component, configuration, revision, inventory, records, destination] -> do
+      (plan, unit, _) <- selection file project name component configuration revision
+      moduleView plan unit component configuration revision inventory records >>= writeView destination "modules.puml"
+    _ -> die ("Usage: plan-diagrams PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA NEW_OUTPUT_DIR\n" ++
+              "       plan-diagrams modules PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA INVENTORY CAPTURES NEW_OUTPUT_DIR")
+
+selection :: FilePath -> FilePath -> String -> String -> String -> String -> IO (Plan, Unit, Component)
+selection file project name component configuration revision = do
+  let safe ch = isAscii ch && (isAlphaNum ch || ch `elem` ("-_.+" :: String))
+  unless (not (null configuration) && all safe configuration) (die "Invalid configuration label")
+  unless (length revision == 40 && all isHexDigit revision) (die "Expected a full checkout Git revision")
+  projectRoot <- makeAbsolute project
+  bytes <- withBinaryFile file ReadMode $ \handle -> B.hGet handle (8 * 1024 * 1024 + 1)
+  unless (B.length bytes <= 8 * 1024 * 1024) (die "Cabal plan exceeds 8 MiB")
+  plan <- either die pure (decodePlanAt projectRoot bytes)
+  (unit, selected) <- either die pure (select plan name component)
+  pure (plan, unit, selected)
+
+writeView :: FilePath -> FilePath -> (Value, String) -> IO ()
+writeView destination filename (evidence, plantuml) =
+  bracketOnError (createDirectory destination) (const (removePathForcibly destination)) $ \_ -> do
+    L.writeFile (destination </> "evidence.json") (encode evidence <> "\n")
+    writeFile (destination </> filename) plantuml

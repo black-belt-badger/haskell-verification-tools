@@ -1,0 +1,9 @@
+name: module-import-evidence
+version: 0.1.0.0
+synopsis: Capture resolved module imports during GHC typechecking
+extra-source-files: README.md
+ghc-options: -Wall -Wcompat -Werror
+library:
+  source-dirs: src
+  exposed-modules: Verification.GHC.ImportEvidence
+  dependencies: [aeson, base, bytestring, filepath, ghc == 9.10.3, unix]

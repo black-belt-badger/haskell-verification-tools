@@ -1,0 +1,29 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           module-import-evidence
+version:        0.1.0.0
+synopsis:       Capture resolved module imports during GHC typechecking
+build-type:     Simple
+extra-source-files:
+    README.md
+
+library
+  exposed-modules:
+      Verification.GHC.ImportEvidence
+  other-modules:
+      Paths_module_import_evidence
+  hs-source-dirs:
+      src
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends:
+      aeson
+    , base
+    , bytestring
+    , filepath
+    , ghc ==9.10.3
+    , unix
+  default-language: Haskell2010
