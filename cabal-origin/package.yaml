@@ -11,7 +11,7 @@ dependencies:
   - filepath
 library:
   source-dirs: src
-  exposed-modules: [Verification.Cabal.Plan, Verification.Cabal.Origin]
+  exposed-modules: [Verification.Cabal.Plan, Verification.Cabal.Origin, Verification.Cabal.JSON]
   dependencies: [aeson >= 2.2 && < 2.3, archive-inventory, unix]
 tests:
   origin-tests:

@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "revision": "f5d91574049de275b1016fc0dad6134c081a8ef3",
+  "run": "hekate-package-display-jul",
+  "scenario": "display-jul",
+  "binding": "stdio",
+  "protocol": "2026-07-28",
+  "outcome": "passed",
+  "producer": "packaging/consumer/conversations.py",
+  "sourceSha256": "5c3787ecc5a36348028c87a53ad5273708877c119cfbc658f877020dc47709e3",
+  "participants": [
+    "buyer",
+    "seller"
+  ],
+  "tracks": [
+    {
+      "id": "relay",
+      "events": [
+        {
+          "ref": "frame-1/request",
+          "kind": "request",
+          "from": "buyer",
+          "to": "seller",
+          "correlation": "2",
+          "method": "server/discover"
+        },
+        {
+          "ref": "frame-1/reply",
+          "kind": "reply",
+          "from": "seller",
+          "to": "buyer",
+          "correlation": "2"
+        },
+        {
+          "ref": "frame-2/request",
+          "kind": "request",
+          "from": "buyer",
+          "to": "seller",
+          "correlation": "3",
+          "method": "tools/list"
+        },
+        {
+          "ref": "frame-2/reply",
+          "kind": "reply",
+          "from": "seller",
+          "to": "buyer",
+          "correlation": "3"
+        },
+        {
+          "ref": "frame-3/request",
+          "kind": "request",
+          "from": "buyer",
+          "to": "seller",
+          "correlation": "4",
+          "method": "tools/call"
+        },
+        {
+          "ref": "frame-3/reply",
+          "kind": "reply",
+          "from": "seller",
+          "to": "buyer",
+          "correlation": "4"
+        }
+      ]
+    }
+  ]
+}
