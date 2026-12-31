@@ -3,6 +3,7 @@
 
 module Main (main) where
 
+import Build (ComponentInput(..), Input(..), buildViews)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
 import Data.Aeson (Value, encode, object, (.=))
@@ -105,6 +106,8 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
+    "build":project:recipe:revision:assets:destination:"--":command:arguments ->
+      buildViews project recipe revision assets destination command arguments projectView
     ["render", assets, view, destination] -> renderSvg assets view destination
     ["sequence", transcript, revision, run, destination] -> do
       (evidence, sequenceSource) <- sequenceView transcript revision run
@@ -119,7 +122,26 @@ main = do
     _ -> die ("Usage: plan-diagrams PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams modules PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA INVENTORY CAPTURES NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams sequence TRANSCRIPT CHECKOUT_SHA RUN NEW_OUTPUT_DIR\n" ++
-              "       plan-diagrams render ASSET_DIR VIEW_DIR NEW_OUTPUT_DIR")
+              "       plan-diagrams render ASSET_DIR VIEW_DIR NEW_OUTPUT_DIR\n" ++
+              "       plan-diagrams build PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR NEW_OUTPUT_DIR -- COMMAND [ARG ...]")
+
+projectView :: FilePath -> FilePath -> String -> Input -> FilePath -> IO ()
+projectView project captures revision input destination = case input of
+  Dependencies component ->
+    withComponent component $ \plan unit selected configuration _ -> do
+      (root, graph) <- either die pure (buildGraph plan unit selected)
+      writeView destination "dependencies.puml" (outputs plan configuration revision root graph)
+  Modules component inventory records ->
+    withComponent component $ \plan unit _ configuration componentName' ->
+      moduleView plan unit componentName' configuration revision (captures </> inventory) (captures </> records) >>=
+        writeView destination "modules.puml"
+  Sequence transcript run -> do
+    (evidence, source') <- sequenceView (captures </> transcript) revision run
+    writeOutputs destination evidence [("sequence.puml", diagram) | Just diagram <- [source']]
+  where
+    withComponent (ComponentInput file name component configuration) action = do
+      (plan, unit, selected) <- selection (captures </> file) project name component configuration revision
+      action plan unit selected configuration component
 
 selection :: FilePath -> FilePath -> String -> String -> String -> String -> IO (Plan, Unit, Component)
 selection file project name component configuration revision = do

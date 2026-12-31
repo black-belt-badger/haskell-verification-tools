@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "client",
+      "kind": "dependencies",
+      "plan": "hekate-plan.json",
+      "package": "hekate-client",
+      "component": "lib",
+      "configuration": "hekate-cabal-default"
+    },
+    {
+      "name": "shared",
+      "kind": "modules",
+      "plan": "hekate-plan.json",
+      "package": "hekate-shared",
+      "component": "lib",
+      "configuration": "hekate-cabal-default",
+      "inventory": "modules",
+      "captures": "imports"
+    },
+    {
+      "name": "display-nov",
+      "kind": "sequence",
+      "transcript": "display-nov.json",
+      "run": "hekate-package-display-nov"
+    },
+    {
+      "name": "display-jul",
+      "kind": "sequence",
+      "transcript": "display-jul.json",
+      "run": "hekate-package-display-jul"
+    },
+    {
+      "name": "display-skip",
+      "kind": "sequence",
+      "transcript": "display-skip.json",
+      "run": "hekate-package-display-nov"
+    }
+  ]
+}

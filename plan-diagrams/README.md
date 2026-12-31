@@ -34,6 +34,55 @@ offline. The SVG stage below uses Java 21.
 Publication and cross-repository composition are tracked in
 [#15](https://github.com/black-belt-badger/haskell-verification-tools/issues/15).
 
+## Generate views as part of a build
+
+Install `plan-diagrams` in a separate tools project or CI job. In the
+repository's build entry point, wrap the native build and evidence
+collection in one invocation.
+
+```sh
+plan-diagrams build . tools/diagrams.json "$revision" "$assets" "$stage/views" -- \
+  ./tools/build-and-capture stack
+plan-diagrams build . tools/diagrams.json "$revision" "$assets" "$stage/cabal-views" -- \
+  ./tools/build-and-capture cabal
+```
+
+The wrapper runs the command once from the project root and sets
+`PLAN_DIAGRAMS_CAPTURE_DIR` to an empty, private directory. The caller's
+script runs its usual Stack or Cabal build, then writes the selected
+inputs there before exiting successfully. For example, a Cabal
+dependency view can use these commands in the script.
+
+```sh
+cabal build lib:hekate-client
+cp dist-newstyle/cache/plan.json "$PLAN_DIAGRAMS_CAPTURE_DIR/plan.json"
+```
+
+Use the plan path for the actual Cabal build configuration. In a Stack
+workflow, a separate Cabal plan describes that companion build. Label
+its configuration accordingly. The schema accepts a Cabal plan for
+dependency and module views, and module captures must match the plan's
+unit and compiler.
+
+The schema-1 recipe selects each view by a unique name. Capture paths
+in the recipe are relative to the capture directory. Dependency views
+specify `plan`, `package`, `component`, and `configuration`. Module
+views add `inventory` and `captures`. Sequence views specify
+`transcript` and `run`. See the [complete recipe](../checks/build-diagrams/recipe.json)
+and [fixture producer](../checks/build-diagrams/producer.sh).
+Use a build-only recipe for structural views. For a test build, collect
+each declared sequence during the same invocation, including a skipped
+transcript when appropriate.
+
+Use this entry point for clean and incremental builds. It regenerates
+every selected view on success. A new bundle contains the relative
+index and each view's evidence, PlantUML, SVG and render manifest.
+Skipped sequences keep their omission evidence, and an empty recipe
+produces an empty index. A failed build, missing declared evidence or
+failed render leaves the destination unpublished. Choose a fresh
+destination under an existing staging directory. The build entry point
+can publish that tree or compare it against its versioned output.
+
 From a checkout with the Stack dependencies available, run the
 [offline Hekate fixture](../checks/plan-diagrams/README.md).
 
