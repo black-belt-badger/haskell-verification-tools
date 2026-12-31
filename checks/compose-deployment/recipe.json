@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "default",
+      "kind": "c4-compose",
+      "capture": "default.json",
+      "configuration": "default",
+      "profiles": [],
+      "files": [
+        "compose.yaml"
+      ]
+    },
+    {
+      "name": "contract",
+      "kind": "c4-compose",
+      "capture": "contract.json",
+      "configuration": "contract",
+      "profiles": [
+        "contract"
+      ],
+      "files": [
+        "compose.yaml"
+      ]
+    },
+    {
+      "name": "changed",
+      "kind": "c4-compose",
+      "capture": "changed.json",
+      "configuration": "changed",
+      "profiles": [
+        "contract"
+      ],
+      "files": [
+        "compose.yaml",
+        "startup.yaml"
+      ]
+    }
+  ]
+}

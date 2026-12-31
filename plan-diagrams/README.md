@@ -317,12 +317,45 @@ A `c4-containers` entry with only `kind` and `name` records
 `no-runtime-evidence`. Use it for library-only builds. A skipped
 test or a dynamic track with no supported interactions also produces
 omission evidence. A declared missing, invalid or stale transcript
-fails the build. System context, component containment, deployment
-and cross-repository runtime joins remain tracked in
+fails the build. System context, component containment, other deployment
+adapters and cross-repository runtime joins remain tracked in
 [#16](https://github.com/black-belt-badger/haskell-verification-tools/issues/16).
 
 See the [bounded Hekate fixture](../checks/c4-views/README.md) for a
 recipe and both protocol versions.
+
+## Generate a declared Compose deployment view
+
+Use a `c4-compose` build recipe with `capture`, `configuration`,
+`profiles` and the ordered repository-relative `files` used for the
+resolution. The producer runs Compose for the whole project with those
+files and explicit profiles. For example, from the project root:
+
+```sh
+docker compose -f compose.yaml -f startup.yaml --profile contract \
+  config --format json > "$PLAN_DIAGRAMS_CAPTURE_DIR/model.json"
+jq -n --arg rev "$(git rev-parse HEAD)" \
+  --slurpfile model "$PLAN_DIAGRAMS_CAPTURE_DIR/model.json" \
+  '{schema:1,checkoutRevision:$rev,configuration:"changed",profiles:["contract"],
+    files:["compose.yaml","startup.yaml"],model:$model[0]}' \
+  > "$PLAN_DIAGRAMS_CAPTURE_DIR/changed.json"
+```
+
+Control Compose's environment and file inputs in the producer. Keep the
+resolved model and capture files in the private scratch directory. The
+recipe validates the capture's checkout, configuration, selected profiles
+and ordered files. The generated view includes resolved services, optional
+image references, and declared `depends_on` conditions. It records an
+omission for an absent optional dependency and rejects a missing required
+dependency. An empty deployment emits omission evidence.
+
+The view describes declared startup requirements. Shared networking,
+ports and application environment values supply no edges and are omitted
+from the output. The renderer uses the bundled C4 deployment macros.
+[Compose configuration](https://docs.docker.com/reference/cli/docker/compose/config/) · [Startup order](https://docs.docker.com/compose/how-tos/startup-order/)
+
+See the [bounded Compose fixture](../checks/compose-deployment/README.md)
+for the default profile, a profile-enabled test double, and a startup override.
 
 ## Render a view to SVG offline
 

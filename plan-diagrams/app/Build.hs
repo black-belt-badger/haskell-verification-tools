@@ -3,6 +3,7 @@
 module Build (Input(..), ComponentInput(..), Destination(..), buildViews) where
 
 import C4 (C4View(..), c4Source)
+import ComposeDeployment (ComposeScope(..))
 import Control.Monad (forM, unless, when)
 import Data.Aeson (FromJSON(..), Value(..), encode, object, withObject, (.:), (.:?), (.=))
 import qualified Data.Aeson.KeyMap as KM
@@ -35,6 +36,7 @@ data Input
   | Modules ComponentInput FilePath FilePath
   | Sequence FilePath String
   | C4 C4View (Maybe (FilePath, String))
+  | ComposeDeployment FilePath ComposeScope
 data ComponentInput = ComponentInput FilePath String String String
 data Destination = Fresh FilePath | Versioned Publication
 
@@ -59,6 +61,8 @@ instance FromJSON View where
       "c4-containers" | KM.size o == 2 -> parse 2 (pure (C4 Containers Nothing))
                       | otherwise -> parse 4 (C4 Containers . Just <$> capture)
       "c4-dynamic" -> parse 5 (C4 <$> (Dynamic <$> o .: "track") <*> (Just <$> capture))
+      "c4-compose" -> parse 6 (ComposeDeployment <$> o .: "capture" <*>
+        (ComposeScope <$> o .: "configuration" <*> o .: "profiles" <*> o .: "files"))
       _ -> fail ("Unknown view kind " ++ kind)
 
 inputFiles :: Input -> [FilePath]
@@ -66,12 +70,14 @@ inputFiles (Dependencies (ComponentInput plan _ _ _)) = [plan]
 inputFiles (Modules (ComponentInput plan _ _ _) inventory captures) = [plan, inventory, captures]
 inputFiles (Sequence transcript _) = [transcript]
 inputFiles (C4 _ source) = maybe [] (pure . fst) source
+inputFiles (ComposeDeployment capture _) = [capture]
 
 sourceName :: Input -> FilePath
 sourceName (Dependencies _) = "dependencies.puml"
 sourceName (Modules _ _ _) = "modules.puml"
 sourceName (Sequence _ _) = "sequence.puml"
 sourceName (C4 view _) = c4Source view ++ ".puml"
+sourceName (ComposeDeployment _ _) = "c4-compose.puml"
 
 buildViews :: FilePath -> FilePath -> String -> FilePath -> Destination -> String -> [String]
            -> (FilePath -> FilePath -> String -> Input -> FilePath -> IO ()) -> IO ()

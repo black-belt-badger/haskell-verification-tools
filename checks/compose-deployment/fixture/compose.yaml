@@ -1,0 +1,23 @@
+name: hekate-fixture
+services:
+  buyer:
+    image: hekate-fixture/buyer:offline
+    depends_on:
+      seller:
+        condition: service_healthy
+      test-double:
+        condition: service_completed_successfully
+        required: false
+    environment:
+      EXAMPLE_TOKEN: COMPOSE_PRIVATE_SENTINEL
+    ports:
+      - "127.0.0.1:8080:8080"
+  seller:
+    image: localhost:5000/hekate-fixture/seller:offline
+    healthcheck:
+      test: ["CMD", "true"]
+  test-double:
+    image: hekate-fixture/test-double:offline
+    profiles: [contract]
+  unrelated:
+    image: hekate-fixture/unrelated:offline

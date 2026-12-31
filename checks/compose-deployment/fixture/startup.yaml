@@ -1,0 +1,5 @@
+services:
+  buyer:
+    depends_on:
+      seller:
+        condition: service_started
