@@ -15,6 +15,7 @@ import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Modules (moduleView)
+import Pages (pages)
 import Publication (Publication(..), Scope(Project), withPublication)
 import System.Directory (canonicalizePath, createDirectory, makeAbsolute, removePathForcibly)
 import System.Environment (getArgs)
@@ -108,6 +109,7 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
+    ["pages", bundle, receipt, assets, destination] -> pages bundle receipt assets destination
     ["compose", "--write", project, catalog, artifacts, assets] ->
       publishOverview WriteTree project catalog artifacts assets
     ["compose", "--check", project, catalog, artifacts, assets] ->
@@ -137,7 +139,8 @@ main = do
               "       plan-diagrams build PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR NEW_OUTPUT_DIR -- COMMAND [ARG ...]\n" ++
               "       plan-diagrams build (--write | --check) PROJECT_ROOT RECIPE CHECKOUT_SHA ASSET_DIR -- COMMAND [ARG ...]\n" ++
               "       plan-diagrams compose CATALOG ARTIFACT_ROOT ASSET_DIR NEW_OUTPUT_DIR\n" ++
-              "       plan-diagrams compose (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR")
+              "       plan-diagrams compose (--write | --check) PROJECT_ROOT CATALOG ARTIFACT_ROOT ASSET_DIR\n" ++
+              "       plan-diagrams pages PROJECT_BUNDLE VISIBILITY_RECEIPT ASSET_DIR NEW_SITE_DIR")
 
 publishOverview :: Publication -> FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 publishOverview mode project catalog artifacts assets = do
