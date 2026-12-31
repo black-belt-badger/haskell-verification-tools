@@ -31,7 +31,7 @@ output to detect edits or obsolete files.
 
 The dependency, module and sequence views generate PlantUML source
 offline. The SVG stage below uses Java 21.
-Cross-repository composition and project-site publication are tracked in
+Project-site publication is tracked in
 [#15](https://github.com/black-belt-badger/haskell-verification-tools/issues/15).
 
 ## Generate views as part of a build
@@ -119,6 +119,44 @@ distribution and locked package inputs when comparing live module views.
 
 The [offline publication fixture](../checks/diagram-publication/README.md)
 shows both modes against a checked-in Hekate tree.
+
+## Compose pinned repository views
+
+The project owner commits a schema-1 catalog naming a published
+dependency view for each selected library or executable. Stage each
+repository's published diagram tree in a directory under the artifact
+root. The generator reads the local files and checks the catalog's
+SHA-256 pin for each `index.json` and the manifest's digest for the
+selected evidence. It does not need sibling checkouts.
+
+```sh
+plan-diagrams compose tools/members.json "$artifacts" "$assets" "$stage/project"
+plan-diagrams compose --write . tools/members.json "$artifacts" "$assets"
+plan-diagrams compose --check . tools/members.json "$artifacts" "$assets"
+```
+
+In the [example catalog](../checks/diagram-composition/pins.json), each
+member records a unique root name, GitHub repository, source commit,
+publication commit, bundle directory, manifest SHA-256 and view name.
+The publication commit locates the member view under
+`derived/repo/diagrams`. The catalog owner supplies the identity of the
+downloaded or copied artifact. If that artifact declares a
+`sourceRevision`, it must match the catalog. The tool verifies bytes
+offline without contacting the named repositories.
+
+The project view coalesces units with the same package, version,
+component, evidenced source and build context, including compiler ABI,
+configuration and flags. A checkout and a Git dependency can resolve to
+the same source commit. Distinct revisions or configurations keep
+separate nodes. Direct relationships retain their contributing views,
+with a link from each root to its pinned member detail in `targets.md`
+and the machine-readable evidence. The graph uses only the relationships
+observed in the selected Cabal views.
+
+Write and check modes own `derived/project/diagrams`. They use the
+same staging and drift checks as repository publication, including
+removal of obsolete views. The [bounded offline fixture](../checks/diagram-composition/README.md)
+uses Hekate libraries with separate CLI and TUI roots.
 
 From a checkout with the Stack dependencies available, run the
 [offline Hekate fixture](../checks/plan-diagrams/README.md).

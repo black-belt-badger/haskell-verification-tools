@@ -1,0 +1,9 @@
+{
+  "name": "tui",
+  "repository": "diagram-fixture/tui",
+  "sourceRevision": "3333333333333333333333333333333333333333",
+  "publicationRevision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "bundle": "tui-next",
+  "manifestSha256": "14a131a3ed2556526f3be086eaa4b9ac8b7d5df54301bfbbad79280588b8f644",
+  "view": "hekate-tui"
+}
