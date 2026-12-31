@@ -24,13 +24,14 @@ import System.IO.Temp (withTempDirectory)
 import System.Posix.Files (fileMode, getSymbolicLinkStatus, intersectFileModes, isDirectory, isRegularFile, nullFileMode, ownerExecuteMode)
 
 data Publication = WriteTree | CheckTree
-data Scope = Repository | Project
+data Scope = Repository | Project | ProjectC4
 
 notice :: Scope -> B.ByteString
 notice scope = C.pack ("# Generated diagrams\n\nRegenerate with the repository's plan-diagrams " ++ command ++ " --write command.\n")
   where command = case scope of
           Repository -> "build"
           Project -> "compose"
+          ProjectC4 -> "compose-c4"
 
 data Entry = Directory | Regular Bool | Other deriving (Eq)
 
@@ -54,10 +55,13 @@ withPublication scope mode project generate = withTempDirectory project ".diagra
       derived = project </> "derived"
       subtree = case scope of
         Repository -> "repo"
-        Project -> "project"
+        _ -> "project"
+      leaf = case scope of
+        ProjectC4 -> "c4"
+        _ -> "diagrams"
       parent = derived </> subtree
-      target = parent </> "diagrams"
-      relativeTarget = "derived" </> subtree </> "diagrams"
+      target = parent </> leaf
+      relativeTarget = "derived" </> subtree </> leaf
   generate staged
   B.writeFile (staged </> "README.md") (notice scope)
   case mode of

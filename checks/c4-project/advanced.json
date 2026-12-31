@@ -1,0 +1,44 @@
+{
+  "scenario": {
+    "build": {
+      "name": "tui",
+      "repository": "diagram-fixture/tui",
+      "sourceRevision": "3333333333333333333333333333333333333333",
+      "publicationRevision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "bundle": "tui-next",
+      "manifestSha256": "14a131a3ed2556526f3be086eaa4b9ac8b7d5df54301bfbbad79280588b8f644",
+      "view": "hekate-tui"
+    },
+    "runtime": {
+      "name": "tui-next-run",
+      "repository": "diagram-fixture/tui",
+      "sourceRevision": "3333333333333333333333333333333333333333",
+      "publicationRevision": "ffffffffffffffffffffffffffffffffffffffff",
+      "bundle": "tui-next-run",
+      "manifestSha256": "409b7bb1aedc35a265063dadfb2063ad95ab6633b85ffbb10b3b26225ad32ea1",
+      "view": "runtime"
+    },
+    "run": "tui-next-run",
+    "track": "relay"
+  },
+  "libraries": [
+    {
+      "name": "hekate-client-next",
+      "repository": "black-belt-badger/hekate",
+      "sourceRevision": "dddddddddddddddddddddddddddddddddddddddd",
+      "publicationRevision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "bundle": "hekate-next",
+      "manifestSha256": "6dc83791f0214154777b5d9070af95173dca1c7df2c521ce6bb7e321a1017a60",
+      "view": "client"
+    },
+    {
+      "name": "hekate-shared-next",
+      "repository": "black-belt-badger/hekate",
+      "sourceRevision": "dddddddddddddddddddddddddddddddddddddddd",
+      "publicationRevision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "bundle": "hekate-next",
+      "manifestSha256": "6dc83791f0214154777b5d9070af95173dca1c7df2c521ce6bb7e321a1017a60",
+      "view": "shared"
+    }
+  ]
+}
