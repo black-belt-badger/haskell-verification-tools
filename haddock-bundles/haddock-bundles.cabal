@@ -16,6 +16,7 @@ executable haddock-bundles
       Coverage
       DocLinks
       LinkFixtures
+      PublishedDocs
       Paths_haddock_bundles
   hs-source-dirs:
       app
@@ -28,6 +29,10 @@ executable haddock-bundles
     , containers
     , directory
     , filepath
+    , http-client
+    , http-client-tls
+    , http-types
+    , network-uri
     , process
     , tagsoup
     , tar

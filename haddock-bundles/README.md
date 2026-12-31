@@ -93,6 +93,47 @@ It checks each extraction independently under `C` and `C.utf8` with only
 references, images, fragments and sibling links, and exercises duplicate
 headings, Unicode, path containment, and missing renderer diagnostics.
 
+## Check published documentation links
+
+`check-published` checks links from the HTML a reader receives at a
+public entry page. Supply a trusted JSON policy with four fields.
+
+| Field | What to supply |
+| --- | --- |
+| `entry` | Starting HTTPS URL, optionally with a section fragment. |
+| `entryFinal` | Exact URL expected after redirects, including any section fragment. |
+| `allowed` | Exact request URLs without fragments. Include entry and link URLs and any permitted redirect hops. |
+| `links` | Objects with the exact rendered `href` and expected `final` URL. Use a release or commit-specific final URL to check revision. |
+
+When a site renders a different DOM identifier, supply `anchorId`
+alongside the fragment in `final`. The [Ollama policy](../checks/haddock/published/ollama-policy.json)
+uses GitHub's `user-content-` anchor prefix. Entry and section checks
+require UTF-8 HTML with real IDs or named anchors. The check uses the
+first HTML base URL and resolves each redirect. The final URL check
+establishes the route and revision encoded in that URL. Use an immutable
+destination when the revision matters.
+
+```sh
+haddock-bundles check-published policy.json --offline responses.json
+haddock-bundles check-published policy.json --live
+```
+
+In offline mode, map request URLs to objects with `status`, optional
+`contentType`, `location` and `body`. The
+[SEC/EDGAR responses](../checks/haddock/published/sec-responses.json)
+show minimal responses for the published README failures. Live mode
+makes anonymous HTTPS GETs without cookies, proxies or automatic
+redirects. Use an allowlist of public destinations you trust. Both modes
+allow up to 24 links, 32 fetch attempts, five redirects per route, 2 MiB
+per response and 30 seconds total. Live mode sets a five-second response
+timeout. It expects uncompressed responses and only checks links named in
+the policy.
+
+Run the bounded offline cases with
+`./checks/haddock/published/replay.sh`. Pass `--pin` from a clean
+checkout of a published commit to run them using an independently locked
+Stack project. CI uses the offline responses.
+
 ## Check exposed module coverage before packing
 
 Use the selected release's Cabal descriptor and its resolved build

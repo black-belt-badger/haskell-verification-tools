@@ -6,6 +6,7 @@ import Bundles (treeFiles, unpackBundle, writeBundle)
 import Control.Exception (IOException, catch, try)
 import Control.Monad (foldM, forM_, unless, when)
 import Coverage (checkCoverage)
+import PublishedDocs (checkPublished)
 import Data.Aeson (FromJSON(..), eitherDecodeFileStrict', withObject, (.:), (.:?))
 import qualified Data.ByteString as BS
 import Data.Char (isDigit, toLower)
@@ -447,6 +448,8 @@ packOptions _ _ = fail "Expected --private-source FILE or --base-version VERSION
 
 run :: [String] -> IO ()
 run ["check-markdown", directory] = checkMarkdown directory
+run ["check-published", policy, "--offline", fixture] = checkPublished policy (Just fixture)
+run ["check-published", policy, "--live"] = checkPublished policy Nothing
 run ("--policy":file:command:args) = do
   policy <- either fail pure =<< eitherDecodeFileStrict' file
   case (command, args) of
@@ -465,6 +468,7 @@ run _ = usage
 
 usage :: IO a
 usage = die ("Usage: haddock-bundles check-markdown ROOT\n" ++
+             "       haddock-bundles check-published POLICY (--offline RESPONSES | --live)\n" ++
              "       haddock-bundles --policy FILE check-coverage DESCRIPTOR COMPONENT REVISION TARGET COMPILER [--flag NAME=BOOL] [--exclude MODULE] [--generated DIRECTORY]\n" ++
              "       haddock-bundles --policy FILE pack SOURCE GENERATED OUTPUT [--private-source FILE] [--base-version VERSION]\n" ++
              "       haddock-bundles --policy FILE check ARCHIVE... [--regression]")
