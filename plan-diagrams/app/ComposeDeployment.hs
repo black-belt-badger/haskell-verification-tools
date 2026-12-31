@@ -2,7 +2,7 @@
 
 module ComposeDeployment (ComposeScope(..), composeDeployment) where
 
-import C4 (c4Include, composeConditions, composeIdentifier, composeImage, macro, quoted, relationship)
+import C4 (c4Include, composeConditions, composeIdentifier, imageReference, macro, quoted, relationship)
 import Control.Monad (unless)
 import Data.Aeson (FromJSON(..), Value, object, withObject, (.:), (.:?), (.!=), (.=))
 import Data.Aeson.Types (parseEither)
@@ -48,7 +48,7 @@ composeDeployment path revision (ComposeScope configuration profiles files) = do
       startup = [(from,to,condition,required) | (from, Service _ _ dependencies) <- M.toAscList services,
                  (to, Startup condition required) <- M.toAscList dependencies]
       active (Service image assigned _) =
-        maybe True composeImage image && validProfiles assigned &&
+        maybe True imageReference image && validProfiles assigned &&
         (null assigned || not (S.disjoint selected (S.fromList assigned)))
       validStartup (from,to,condition,required) = from /= to && composeIdentifier to &&
         elem condition composeConditions && (not required || M.member to services)

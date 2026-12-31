@@ -14,6 +14,7 @@ import Data.Char (isHexDigit)
 import Data.List (sortOn)
 import qualified Data.Set as S
 import Data.Version (showVersion)
+import KubernetesDeployment (KubernetesScope(..))
 import qualified Paths_plan_diagrams as Package
 import Publication (Publication, Scope(Repository), withPublication)
 import SequenceSyntax (token)
@@ -37,6 +38,7 @@ data Input
   | Sequence FilePath String
   | C4 C4View (Maybe (FilePath, String))
   | ComposeDeployment FilePath ComposeScope
+  | KubernetesDeployment FilePath KubernetesScope
 data ComponentInput = ComponentInput FilePath String String String
 data Destination = Fresh FilePath | Versioned Publication
 
@@ -63,6 +65,8 @@ instance FromJSON View where
       "c4-dynamic" -> parse 5 (C4 <$> (Dynamic <$> o .: "track") <*> (Just <$> capture))
       "c4-compose" -> parse 6 (ComposeDeployment <$> o .: "capture" <*>
         (ComposeScope <$> o .: "configuration" <*> o .: "profiles" <*> o .: "files"))
+      "c4-kubernetes" -> parse 6 (KubernetesDeployment <$> o .: "capture" <*>
+        (KubernetesScope <$> o .: "configuration" <*> o .: "defaultNamespace" <*> o .: "files"))
       _ -> fail ("Unknown view kind " ++ kind)
 
 inputFiles :: Input -> [FilePath]
@@ -71,6 +75,7 @@ inputFiles (Modules (ComponentInput plan _ _ _) inventory captures) = [plan, inv
 inputFiles (Sequence transcript _) = [transcript]
 inputFiles (C4 _ source) = maybe [] (pure . fst) source
 inputFiles (ComposeDeployment capture _) = [capture]
+inputFiles (KubernetesDeployment capture _) = [capture]
 
 sourceName :: Input -> FilePath
 sourceName (Dependencies _) = "dependencies.puml"
@@ -78,6 +83,7 @@ sourceName (Modules _ _ _) = "modules.puml"
 sourceName (Sequence _ _) = "sequence.puml"
 sourceName (C4 view _) = c4Source view ++ ".puml"
 sourceName (ComposeDeployment _ _) = "c4-compose.puml"
+sourceName (KubernetesDeployment _ _) = "c4-kubernetes.puml"
 
 buildViews :: FilePath -> FilePath -> String -> FilePath -> Destination -> String -> [String]
            -> (FilePath -> FilePath -> String -> Input -> FilePath -> IO ()) -> IO ()

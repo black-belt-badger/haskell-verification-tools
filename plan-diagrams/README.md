@@ -357,6 +357,43 @@ from the output. The renderer uses the bundled C4 deployment macros.
 See the [bounded Compose fixture](../checks/compose-deployment/README.md)
 for the default profile, a profile-enabled test double, and a startup override.
 
+## Generate a declared Kubernetes deployment view
+
+Use a `c4-kubernetes` build recipe with `capture`, `configuration`,
+`defaultNamespace`, and the ordered repository-relative `files` used
+to render one environment. The build producer stages rendered resources
+as a JSON `v1/List` inside a schema-1 capture. For example, when the
+producer has rendered the resources as individual JSON objects:
+
+```sh
+jq -s '{apiVersion:"v1",kind:"List",items:.}' rendered/*.json \
+  > "$PLAN_DIAGRAMS_CAPTURE_DIR/resources.json"
+jq -n --arg rev "$(git rev-parse HEAD)" \
+  --slurpfile resources "$PLAN_DIAGRAMS_CAPTURE_DIR/resources.json" \
+  '{schema:1,checkoutRevision:$rev,configuration:"laboratory",defaultNamespace:"default",
+    files:["deploy/laboratory.json"],resources:$resources[0]}' \
+  > "$PLAN_DIAGRAMS_CAPTURE_DIR/kubernetes.json"
+```
+
+Resources use their explicit namespace, or the recipe's default when
+the renderer left it unset. The view records core Services and Pods,
+`apps/v1` Deployment, StatefulSet, DaemonSet and ReplicaSet pod
+templates, and `batch/v1` Job and CronJob pod templates. The evidence
+retains workload identity, template path, declared replica count where
+supplied, and regular, init and native sidecar container declarations.
+
+Each Service link means its entire selector matches the labels of a
+Pod or pod template in the same namespace. The view records omissions
+for selectorless Services, ExternalName Services and selectors without
+a matching target. It records declared routing selection, with no live
+endpoint, readiness, or traffic inference. The generator ignores other
+resource types and omits the diagram if none are supported.
+[Kubernetes Services](https://kubernetes.io/docs/concepts/services-networking/service/)
+
+The [bounded Kubernetes fixture](../checks/kubernetes-deployment/README.md)
+exercises same-name resources across namespaces and changes a selector
+without changing the workload definitions.
+
 ## Render a view to SVG offline
 
 Prepare the renderer assets once on a networked machine.

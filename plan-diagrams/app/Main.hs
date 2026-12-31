@@ -16,6 +16,7 @@ import Data.Char (isAscii, isAlphaNum, isHexDigit)
 import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import KubernetesDeployment (kubernetesDeployment)
 import Modules (moduleView)
 import Pages (pages)
 import Publication (Publication(..), Scope(Project), withPublication)
@@ -168,6 +169,9 @@ projectView project captures revision input destination = case input of
   ComposeDeployment file scope -> do
     (evidence, diagram) <- composeDeployment (captures </> file) revision scope
     writeOutputs destination evidence [("c4-compose.puml", source') | Just source' <- [diagram]]
+  KubernetesDeployment file scope -> do
+    (evidence, diagram) <- kubernetesDeployment (captures </> file) revision scope
+    writeOutputs destination evidence [("c4-kubernetes.puml", source') | Just source' <- [diagram]]
   where
     withComponent (ComponentInput file name component configuration) action = do
       (plan, unit, selected) <- selection (captures </> file) project name component configuration revision
