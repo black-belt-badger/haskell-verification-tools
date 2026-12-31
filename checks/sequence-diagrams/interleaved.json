@@ -1,0 +1,62 @@
+[
+  {
+    "track": "left",
+    "ref": "left/spawn",
+    "kind": "spawn",
+    "from": "driver",
+    "to": "buyer-left"
+  },
+  {
+    "track": "right",
+    "ref": "right/spawn",
+    "kind": "spawn",
+    "from": "driver",
+    "to": "buyer-right"
+  },
+  {
+    "track": "left",
+    "ref": "left/request",
+    "kind": "request",
+    "from": "buyer-left",
+    "to": "seller-left",
+    "correlation": "4",
+    "method": "tools/call"
+  },
+  {
+    "track": "right",
+    "ref": "right/request",
+    "kind": "request",
+    "from": "buyer-right",
+    "to": "seller-right",
+    "correlation": "4",
+    "method": "tools/call"
+  },
+  {
+    "track": "right",
+    "ref": "right/reply",
+    "kind": "reply",
+    "from": "seller-right",
+    "to": "buyer-right",
+    "correlation": "4"
+  },
+  {
+    "track": "left",
+    "ref": "left/reply",
+    "kind": "reply",
+    "from": "seller-left",
+    "to": "buyer-left",
+    "correlation": "4"
+  },
+  {
+    "track": "right",
+    "ref": "right/exit",
+    "kind": "exit",
+    "from": "buyer-right"
+  },
+  {
+    "track": "left",
+    "ref": "left/exit",
+    "kind": "exit",
+    "from": "buyer-left"
+  }
+]

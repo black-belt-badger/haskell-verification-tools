@@ -15,8 +15,8 @@ library
   exposed-modules:
       Verification.Cabal.Plan
       Verification.Cabal.Origin
-  other-modules:
       Verification.Cabal.JSON
+  other-modules:
       Paths_cabal_origin
   hs-source-dirs:
       src

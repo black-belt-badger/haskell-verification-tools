@@ -18,6 +18,7 @@ import System.Environment (getArgs)
 import System.Exit (die)
 import System.FilePath ((</>))
 import System.IO (IOMode(ReadMode), withBinaryFile)
+import Sequence (sequenceView)
 import Svg (renderSvg)
 import Verification.Cabal.Plan
 
@@ -105,6 +106,9 @@ main = do
   args <- getArgs
   case args of
     ["render", assets, view, destination] -> renderSvg assets view destination
+    ["sequence", transcript, revision, run, destination] -> do
+      (evidence, sequenceSource) <- sequenceView transcript revision run
+      writeOutputs destination evidence [("sequence.puml", diagram) | Just diagram <- [sequenceSource]]
     [file, project, name, component, configuration, revision, destination] -> do
       (plan, unit, selected) <- selection file project name component configuration revision
       (root, graph) <- either die pure (buildGraph plan unit selected)
@@ -114,6 +118,7 @@ main = do
       moduleView plan unit component configuration revision inventory records >>= writeView destination "modules.puml"
     _ -> die ("Usage: plan-diagrams PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams modules PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA INVENTORY CAPTURES NEW_OUTPUT_DIR\n" ++
+              "       plan-diagrams sequence TRANSCRIPT CHECKOUT_SHA RUN NEW_OUTPUT_DIR\n" ++
               "       plan-diagrams render ASSET_DIR VIEW_DIR NEW_OUTPUT_DIR")
 
 selection :: FilePath -> FilePath -> String -> String -> String -> String -> IO (Plan, Unit, Component)
@@ -129,7 +134,10 @@ selection file project name component configuration revision = do
   pure (plan, unit, selected)
 
 writeView :: FilePath -> FilePath -> (Value, String) -> IO ()
-writeView destination filename (evidence, plantuml) =
+writeView destination filename (evidence, plantuml) = writeOutputs destination evidence [(filename, plantuml)]
+
+writeOutputs :: FilePath -> Value -> [(FilePath, String)] -> IO ()
+writeOutputs destination evidence sources =
   bracketOnError (createDirectory destination) (const (removePathForcibly destination)) $ \_ -> do
     L.writeFile (destination </> "evidence.json") (encode evidence <> "\n")
-    writeFile (destination </> filename) plantuml
+    mapM_ (\(filename, plantuml) -> writeFile (destination </> filename) plantuml) sources

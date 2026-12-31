@@ -11,6 +11,7 @@ import qualified Data.ByteString.Lazy as L
 import Data.Char (isAscii, isAlphaNum, isDigit)
 import Data.List (isInfixOf, stripPrefix)
 import qualified Data.Set as S
+import SequenceSyntax (sequenceInput)
 import System.Directory (canonicalizePath, createDirectory, doesFileExist, findExecutable, makeAbsolute, removePathForcibly)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
@@ -50,7 +51,7 @@ copyPinned limit from to expected = do
   ensure (show (sha256 bytes) == expected) ("Renderer asset SHA-256 mismatch: " ++ from)
   B.writeFile to bytes
 
--- Read only the grammar emitted by the two diagram generators. The
+-- Read only the grammar emitted by the diagram generators. The
 -- caller's source cannot add directives or change the renderer profile.
 restricted :: String -> B.ByteString -> Maybe B.ByteString
 restricted prefix source = case lines (C.unpack source) of
@@ -105,17 +106,18 @@ xmlText = concatMap (\c -> case c of
 
 renderSvg :: FilePath -> FilePath -> FilePath -> IO ()
 renderSvg assets view destination = do
-  let choices = [("dependencies", "n"), ("modules", "m")]
+  let choices = [("dependencies", "n"), ("modules", "m"), ("sequence", "p")]
   found <- traverse (\(name,prefix) -> do
     present <- doesFileExist (view </> name ++ ".puml")
     pure [(name,prefix) | present]) choices
   (name, prefix) <- case concat found of
     [choice] -> pure choice
-    _ -> fail "Expected exactly one generated dependencies.puml or modules.puml"
+    _ -> fail "Expected exactly one generated dependencies.puml, modules.puml or sequence.puml"
   original <- readBounded mib (view </> name ++ ".puml")
   evidence <- readBounded (8 * mib) (view </> "evidence.json")
   _ <- either (fail . ("Invalid view evidence: " ++)) pure (eitherDecodeStrict' evidence :: Either String Value)
-  input <- maybe (fail "Unsupported PlantUML input outside the generated graph format") pure (restricted prefix original)
+  let prepare = if prefix == "p" then sequenceInput else restricted prefix
+  input <- maybe (fail "Unsupported PlantUML input outside the generated diagram format") pure (prepare original)
   java <- findExecutable "java" >>= maybe (fail "Java 21 is required to render SVG") makeAbsolute
   withSystemTempDirectory "plan-svg" $ \temporary -> do
     work <- canonicalizePath temporary
@@ -131,7 +133,8 @@ renderSvg assets view destination = do
     let digest bytes = show (sha256 bytes)
         manifest = object
           [ "schema" .= (1 :: Int), "plantuml" .= ("1.2025.4" :: String), "plantumlSha256" .= rendererDigest
-          , "layout" .= ("smetana" :: String), "style" .= ("plan-diagrams-svg-v1" :: String)
+          , "layout" .= (if prefix == "p" then "sequence" else "smetana" :: String)
+          , "style" .= ("plan-diagrams-svg-v1" :: String)
           , "fontRelease" .= ("DejaVu 2.37" :: String), "fonts" .= map (\(file, hash) -> object ["file" .= file,"sha256" .= hash]) fonts
           , "plantumlSourceSha256" .= digest original, "rendererInputSha256" .= digest input
           , "evidenceSha256" .= digest evidence, "svgSha256" .= digest svg ]
