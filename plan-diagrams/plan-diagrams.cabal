@@ -15,6 +15,7 @@ executable plan-diagrams
   main-is: Main.hs
   other-modules:
       Build
+      C4
       Composition
       Modules
       Pages

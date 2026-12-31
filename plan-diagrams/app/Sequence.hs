@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Sequence (sequenceView) where
+module Sequence (Transcript(..), Track(..), Event(..), Observation(..), readTranscript, eventJSON, sequenceView) where
 
 import Control.Monad (foldM, unless)
 import Data.Aeson (FromJSON(..), Object, Value, object, withObject, (.:), (.=))
@@ -106,12 +106,19 @@ validateTrack people (Track trackId events) = do
 
 sequenceView :: FilePath -> String -> String -> IO (Value, Maybe String)
 sequenceView file expectedRevision expectedRun = do
+  (transcript, gaps) <- readTranscript file expectedRevision expectedRun
+  pure (project transcript gaps)
+
+readTranscript :: FilePath -> String -> String -> IO (Transcript, [Value])
+readTranscript file expectedRevision expectedRun = do
   bytes <- withBinaryFile file ReadMode $ \handle -> B.hGet handle (2 * 1024 * 1024 + 1)
   unless (B.length bytes <= 2 * 1024 * 1024) (fail "Transcript exceeds 2 MiB")
-  either fail pure (uniqueJSON bytes >>= parseEither parseJSON >>= project expectedRevision expectedRun)
+  transcript <- either fail pure (uniqueJSON bytes >>= parseEither parseJSON)
+  gaps <- either fail pure (validateTranscript expectedRevision expectedRun transcript)
+  pure (transcript, gaps)
 
-project :: String -> String -> Transcript -> Either String (Value, Maybe String)
-project expectedRevision expectedRun (Transcript schema revision run scenario binding protocol outcome producer sourceDigest people tracks) = do
+validateTranscript :: String -> String -> Transcript -> Either String [Value]
+validateTranscript expectedRevision expectedRun (Transcript schema revision run scenario binding protocol outcome producer sourceDigest people tracks) = do
   ensure (hex 40 revision && expectedRevision == revision && expectedRun == run) "Transcript revision or run does not match the requested capture"
   ensure (schema == 1 && hex 64 sourceDigest && not (null producer) && isRelative producer &&
           all (\part -> token part && part `notElem` [".",".."]) (splitDirectories producer) &&
@@ -122,9 +129,14 @@ project expectedRevision expectedRun (Transcript schema revision run scenario bi
       allEvents = concat [events | Track _ events <- tracks]
   ensure (unique [name | Track name _ <- tracks] && unique (map eventRef allEvents)) "Repeated track ID or observation reference"
   ensure (outcome == "passed" || null allEvents) "Skipped test supplied stale observations"
+  concat <$> traverse (validateTrack observers) (sortOn (\(Track name _) -> name) tracks)
+  where hex n text = length text == n && all isHexDigit text
+
+project :: Transcript -> [Value] -> (Value, Maybe String)
+project (Transcript _ revision run scenario binding protocol outcome producer sourceDigest _ tracks) gaps =
   let sorted = sortOn (\(Track name _) -> name) tracks
-  gaps <- concat <$> traverse (validateTrack observers) sorted
-  let observed = S.toAscList (S.fromList (concat [from : target observation | Event _ from observation <- allEvents]))
+      allEvents = concat [events | Track _ events <- sorted]
+      observed = S.toAscList (S.fromList (concat [from : target observation | Event _ from observation <- allEvents]))
       aliases = M.fromAscList (zip observed ["p" ++ show n | n <- [1 :: Int ..]])
       alias person = aliases M.! person
       emptyReason = if outcome == "skipped" then "test-skipped" else "no-observations" :: String
@@ -139,8 +151,7 @@ project expectedRevision expectedRun (Transcript schema revision run scenario bi
       diagram = unlines (["@startuml", intercalate " / " ["title " ++ scenario,binding,protocol]] ++
                 map (\person -> "participant \"" ++ person ++ "\" as " ++ alias person) observed ++
                 renderTracks alias sorted ++ ["@enduml"])
-  pure (evidence, if null allEvents then Nothing else Just diagram)
-  where hex n text = length text == n && all isHexDigit text
+  in (evidence, if null allEvents then Nothing else Just diagram)
 
 eventJSON :: Event -> Value
 eventJSON (Event ref from observation) = object (["ref" .= ref, "from" .= from] ++ case observation of
