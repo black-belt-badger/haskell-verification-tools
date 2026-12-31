@@ -31,6 +31,15 @@ jobs:
           path: ${{ runner.temp }}/plan-diagram-evidence
           if-no-files-found: error
           retention-days: 7
+      - name: Capture resolved Hekate imports and replay module views offline
+        run: timeout -k 5s 240s ./checks/module-diagrams/replay.sh --local "$RUNNER_TEMP/module-diagram-evidence"
+      - name: Retain Hekate import evidence and PlantUML
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: module-diagram-evidence
+          path: ${{ runner.temp }}/module-diagram-evidence
+          if-no-files-found: error
+          retention-days: 7
       - name: Prepare pinned SEC/EDGAR and Ollama archive reviewers
         run: |
           mkdir "$RUNNER_TEMP/reviewers"

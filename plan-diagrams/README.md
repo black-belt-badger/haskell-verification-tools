@@ -30,7 +30,7 @@ paths and plan row order. Compare a freshly generated tree with tracked
 output to detect edits or obsolete files.
 
 This delivery emits PlantUML source. A renderer, SVG publication,
-module-level imports, sequence diagrams and cross-repository composition
+sequence diagrams and cross-repository composition
 are separate work under [#15](https://github.com/black-belt-badger/haskell-verification-tools/issues/15).
 The tool needs no renderer, Java or network to run.
 
@@ -45,3 +45,50 @@ Append `--pin` from a clean checkout of a published revision to build in
 an independent Stack project locked to that full Git SHA. The Git entry
 includes `archive-inventory`, `cabal-origin` and `plan-diagrams`. The
 tested plan is Linux, Stack 3.11.1 and GHC 9.10.3.
+
+## Capture compiler-resolved imports
+
+Use the separate [GHC 9.10.3 capture plugin](../module-import-evidence/README.md)
+on the selected component during a tools build. Make
+`module-import-evidence` available to that compiler and supply these GHC
+options in order. Use the same compiler, package database, flags, CPP
+options and generated modules as the selected build.
+
+```sh
+stack exec -- ghc --make -fno-code -package module-import-evidence \
+  -fplugin=Verification.GHC.ImportEvidence \
+  "-fplugin-opt=Verification.GHC.ImportEvidence:$captures" \
+  "-fplugin-opt=Verification.GHC.ImportEvidence:$configuration" \
+  "-fplugin-opt=Verification.GHC.ImportEvidence:$revision" \
+  "${component_ghc_args[@]}"
+```
+
+Create a fresh, empty absolute `$captures` directory for this component.
+The plugin forces recompilation so GHC invokes the capture hook even on
+an incremental tools build. It records the resolved unit and module for
+each direct import, including implicit imports and imports whose names
+are unused. Logical source line and column are retained when GHC supplies
+them. The driver must wait for successful typechecking before projection.
+Discard captures from a failed build.
+
+Supply a UTF-8 inventory of the component's expected implementation
+modules, one name per line including generated modules. Derive it from
+the selected build so the capture directory can be checked independently.
+Boot and signature files do not create implementation
+records. The Cabal unit ID must be the one GHC was given for the build.
+
+```sh
+plan-diagrams modules "$plan" "$project" hekate-shared lib "$configuration" \
+  "$revision" "$inventory" "$captures" "$stage/shared-modules"
+```
+
+The command writes `modules.puml` and `evidence.json`. It checks the
+inventory, compiler, revision, configuration and unit against the
+selected inputs. Each node is keyed by resolved unit and module. An
+import into another unit is shown as a dependency without inventing
+outgoing edges for it. Each record is capped at 2 MiB and the inventory
+at 256 KiB. Keep plugin dependencies in the tools build.
+
+Run [the offline Hekate module fixture](../checks/module-diagrams/README.md)
+with `./checks/module-diagrams/replay.sh`. Append `--pin` to replay the
+published checkout in a clean Stack project.

@@ -15,7 +15,7 @@ whether the results support its requirements.
 | What do you need to know? | Tool | What you get |
 | --- | --- | --- |
 | Did Cabal use my checkout? | [cabal-origin](cabal-origin/README.md) · library | Dependency paths, package origins and checks on installed files |
-| Which libraries and build tools does this component use? | [plan-diagrams](plan-diagrams/README.md) · command | Direct Cabal plan edges, indirect reachability and PlantUML dependency source |
+| Which libraries, tools and modules does this component use? | [plan-diagrams](plan-diagrams/README.md) · command | Cabal plan edges, GHC-resolved imports and PlantUML source |
 | Did the release include the right files? | [archive-inventory](archive-inventory/README.md) · library | Missing, unexpected or changed files and executable permissions |
 | Can I stage this source archive? | [source-archive](source-archive/README.md) · library | Bounded archive review and staging using SEC/EDGAR or Ollama policy |
 | Did the archive reviewer stop reading at the limit? | [archive-read-check](archive-read-check/README.md) · command | Measured reads from files and pipes for the SEC/EDGAR reviewer |
