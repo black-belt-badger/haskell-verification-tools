@@ -17,6 +17,7 @@ executable plan-diagrams
       Build
       Composition
       Modules
+      Pages
       Publication
       Sequence
       SequenceSyntax

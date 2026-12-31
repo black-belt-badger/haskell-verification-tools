@@ -31,9 +31,6 @@ output to detect edits or obsolete files.
 
 The dependency, module and sequence views generate PlantUML source
 offline. The SVG stage below uses Java 21.
-Project-site publication is tracked in
-[#15](https://github.com/black-belt-badger/haskell-verification-tools/issues/15).
-
 ## Generate views as part of a build
 
 Install `plan-diagrams` in a separate tools project or CI job. In the
@@ -157,6 +154,55 @@ Write and check modes own `derived/project/diagrams`. They use the
 same staging and drift checks as repository publication, including
 removal of obsolete views. The [bounded offline fixture](../checks/diagram-composition/README.md)
 uses Hekate libraries with separate CLI and TUI roots.
+
+## Deploy the project overview to GitHub Pages
+
+The project owner's CI should regenerate and check its landed project
+tree, then upload `derived/project/diagrams` as an Actions artifact
+named `diagram-pages-source`. Upload it from the same push workflow
+that checks the tree. Enable GitHub Actions as the Pages publishing
+source in the project owner. Use a disposable site for the first
+deployment. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
+
+In the project owner, call the reusable workflow at a full Common
+tooling SHA. Use that same SHA for `tools-revision`. Replace `CI` if
+the owner's push workflow uses a different name.
+
+```yaml
+name: Publish project diagrams
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+jobs:
+  pages:
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    uses: black-belt-badger/haskell-verification-tools/.github/workflows/diagram-pages.yml@FULL_COMMON_TOOLING_SHA
+    with:
+      tools-revision: FULL_COMMON_TOOLING_SHA
+```
+
+The reusable workflow accepts a successful push run from the project
+owner's default branch. It checks that the run SHA is still the branch
+tip and fetches the source artifact from that run. It queries the
+repository and Pages visibility, checks the audience of each linked
+member, and re-renders the SVG before staging the static site. The
+deployer checks the landed SHA and site audience again before release.
+The site contains the overview, its evidence and render manifests, and
+the pinned member links.
+
+The project owner must use a destination with matching visibility.
+Foreign member repositories must be public. A private project's own
+views can use a private Pages site with the repository's audience.
+When no matching site exists, keep the generated tree in the private
+repository. [Private Pages availability](https://docs.github.com/en/pages/getting-started-with-github-pages/changing-the-visibility-of-your-github-pages-site)
+
+The [offline Pages fixture](../checks/diagram-pages/README.md) exercises
+packaging and audience boundaries without deploying its private data.
 
 From a checkout with the Stack dependencies available, run the
 [offline Hekate fixture](../checks/plan-diagrams/README.md).

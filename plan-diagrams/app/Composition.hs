@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Composition (compose) where
+module Composition (compose, detailUrl, validRepository, segment) where
 
 import Control.Monad (unless)
 import Data.Aeson (FromJSON(..), ToJSON(..), Value, encode, object, withObject, (.:), (.=))
@@ -128,8 +128,16 @@ decode :: FromJSON a => B.ByteString -> IO a
 decode = either die pure . (>>= parseEither parseJSON) . uniqueJSON
 
 detail :: Member -> String
-detail member = "https://github.com/" ++ repository member ++ "/blob/" ++ publicationRevision member ++
-  "/derived/repo/diagrams/" ++ view member ++ "/dependencies.svg"
+detail member = detailUrl (repository member) (publicationRevision member) (view member)
+
+detailUrl :: String -> String -> String -> String
+detailUrl repo revision target = "https://github.com/" ++ repo ++ "/blob/" ++ revision ++
+  "/derived/repo/diagrams/" ++ target ++ "/dependencies.svg"
+
+validRepository :: String -> Bool
+validRepository namespace = case splitDirectories namespace of
+  [owner, repo] -> all segment [owner,repo] && namespace == owner ++ "/" ++ repo
+  _ -> False
 
 observe :: FilePath -> Member -> IO Observation
 observe artifacts member = do
@@ -228,11 +236,8 @@ compose :: FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 compose catalog artifacts assets destination = do
   Catalog schema members <- readInput (256 * 1024) catalog >>= decode
   let names = map name members
-      valid member = all segment [name member,bundle member,view member] &&
-        case splitDirectories (repository member) of
-          [owner, repo] -> all segment [owner,repo] && repository member == owner ++ "/" ++ repo &&
-            hex 40 (sourceRevision member) && hex 40 (publicationRevision member) && hex 64 (manifestSha256 member)
-          _ -> False
+      valid member = all segment [name member,bundle member,view member] && validRepository (repository member) &&
+        hex 40 (sourceRevision member) && hex 40 (publicationRevision member) && hex 64 (manifestSha256 member)
   ensure (schema == 1 && not (null members) && length members <= 32 &&
           S.size (S.fromList names) == length names && all valid members) "Invalid pinned composition catalog"
   views <- traverse (observe artifacts) (sortOn name members)
