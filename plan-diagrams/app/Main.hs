@@ -16,6 +16,7 @@ import Data.Char (isAscii, isAlphaNum, isHexDigit)
 import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import ImageJoins (imageJoins)
 import KubernetesDeployment (kubernetesDeployment)
 import Modules (moduleView)
 import Pages (pages)
@@ -176,6 +177,9 @@ projectView project captures revision input destination = case input of
   TerraformDeployment file scope -> do
     (evidence, diagram) <- terraformDeployment (captures </> file) revision scope
     writeOutputs destination evidence [("c4-terraform.puml", source') | Just source' <- [diagram]]
+  ImageJoins file receipts scope buildConfig -> do
+    (evidence, diagram) <- imageJoins (captures </> file) (captures </> receipts) revision scope buildConfig
+    writeOutputs destination evidence [("c4-image-joins.puml", source') | Just source' <- [diagram]]
   where
     withComponent (ComponentInput file name component configuration) action = do
       (plan, unit, selected) <- selection (captures </> file) project name component configuration revision

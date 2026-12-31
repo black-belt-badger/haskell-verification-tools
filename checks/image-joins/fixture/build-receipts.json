@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "checkoutRevision": "f5d91574049de275b1016fc0dad6134c081a8ef3",
+  "configuration": "hekate-image-build",
+  "artifacts": [
+    {
+      "id": "seller-image",
+      "receipt": "build/seller-image.json",
+      "metadata": {
+        "containerimage.digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "containerimage.config.digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "buildx.build.ref": "IMAGE_JOIN_PRIVATE_SENTINEL"
+      }
+    },
+    {
+      "id": "seller-preview",
+      "receipt": "build/seller-preview.json",
+      "metadata": {
+        "containerimage.digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "containerimage.config.digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "buildx.build.ref": "IMAGE_JOIN_PRIVATE_SENTINEL"
+      }
+    },
+    {
+      "id": "seller-preview-alternate",
+      "receipt": "build/seller-preview-alternate.json",
+      "metadata": {
+        "containerimage.digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "containerimage.config.digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "buildx.build.ref": "IMAGE_JOIN_PRIVATE_SENTINEL"
+      }
+    },
+    {
+      "id": "seller-canary",
+      "receipt": "build/seller-canary.json",
+      "metadata": {
+        "containerimage.digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "containerimage.config.digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "buildx.build.ref": "IMAGE_JOIN_PRIVATE_SENTINEL"
+      }
+    },
+    {
+      "id": "buyer",
+      "receipt": "build/buyer.json",
+      "metadata": {
+        "containerimage.digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "containerimage.config.digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "buildx.build.ref": "IMAGE_JOIN_PRIVATE_SENTINEL"
+      }
+    }
+  ]
+}

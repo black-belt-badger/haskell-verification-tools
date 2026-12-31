@@ -428,6 +428,37 @@ plan and its JSON export in build scratch. The
 uses Terraform's built-in resource to vary a value from unknown to known
 without applying anything. [Terraform JSON plan format](https://developer.hashicorp.com/terraform/internals/json-format)
 
+## Join declared Kubernetes images to build receipts
+
+Use the `c4-image-joins` build recipe with the same `capture`,
+`configuration`, `defaultNamespace`, and `files` as the Kubernetes
+view. Add an `artifacts` capture path and the expected
+`buildConfiguration`. The build producer stages a schema-1
+receipt document for the current checkout and build configuration.
+For example, after building an image with Buildx `--metadata-file`:
+
+```sh
+jq -n --arg rev "$(git rev-parse HEAD)" \
+  --slurpfile metadata "$PLAN_DIAGRAMS_CAPTURE_DIR/seller-image.json" \
+  '{schema:1,checkoutRevision:$rev,configuration:"hekate-image-build",artifacts:
+    [{id:"seller-image",receipt:"seller-image.json",metadata:$metadata[0]}]}' \
+  > "$PLAN_DIAGRAMS_CAPTURE_DIR/build-receipts.json"
+```
+
+Each receipt uses a unique build artifact ID and capture path. The
+adapter compares the SHA-256 digest in the declared image reference
+with Buildx's `containerimage.digest` in the requested build scope.
+A unique match produces a declared image-to-artifact binding between
+the exact namespaced workload container and its build receipt.
+Tags, unmatched digests and ambiguous matches produce omission
+evidence. The generator does not contact a registry.
+[Buildx image metadata](https://docs.docker.com/reference/cli/docker/buildx/build/#metadata-file)
+
+The join view retains source references to both declarations. It leaves
+Kubernetes routing and observed runtime interactions in their respective
+views. See the [bounded Hekate fixture](../checks/image-joins/README.md)
+for same-name workloads, missing pins, and competing receipts.
+
 ## Render a view to SVG offline
 
 Prepare the renderer assets once on a networked machine.

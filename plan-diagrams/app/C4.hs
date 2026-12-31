@@ -28,6 +28,7 @@ c4Include "c4-dynamic" = "!include <C4/C4_Dynamic>"
 c4Include "c4-compose" = "!include <C4/C4_Deployment>"
 c4Include "c4-kubernetes" = "!include <C4/C4_Deployment>"
 c4Include "c4-terraform" = "!include <C4/C4_Deployment>"
+c4Include "c4-image-joins" = "!include <C4/C4_Deployment>"
 c4Include _ = "!include <C4/C4_Container>"
 
 data Message = Message String Event String String String
@@ -159,7 +160,7 @@ c4Input kind bytes = case lines (C.unpack bytes) of
     case words title of
       ["title",scenario,"/",scope] -> guard (all token [scenario,scope] && title == unwords (words title))
       _ -> Nothing
-    let nodeMacro = if elem kind ["c4-compose","c4-kubernetes","c4-terraform"] then "Deployment_Node" else "Container"
+    let nodeMacro = if elem kind ["c4-compose","c4-kubernetes","c4-terraform","c4-image-joins"] then "Deployment_Node" else "Container"
         (nodes,edges) = span ((nodeMacro ++ "(") `isPrefixOf`) (reverse body)
     ids <- traverse (node nodeMacro) nodes
     let aliases = S.fromList ids
@@ -180,6 +181,9 @@ c4Input kind bytes = case lines (C.unpack bytes) of
       Just [ident,label,resource]
         | kind == "c4-kubernetes", validAlias ident, quotedToken label
         , elem resource (map quoted ("Kubernetes Service" : kubernetesPodTypes)) -> Just ident
+      Just [ident,label,resource]
+        | kind == "c4-image-joins", validAlias ident, quotedToken label
+        , elem resource (map quoted ["Kubernetes container","Built OCI image"]) -> Just ident
       Just [ident,label,"\"Compose service\""]
         | kind == "c4-compose", validAlias ident, composeLabel label -> Just ident
       Just [ident,label,"\"Compose service\"",description]
@@ -200,6 +204,7 @@ c4Input kind bytes = case lines (C.unpack bytes) of
           "c4-kubernetes" -> label == quoted "Selects pod labels" && binding == quoted "Declared routing"
           "c4-terraform" -> elem label (map quoted ["Configuration reference","Provisioning dependency"]) &&
             binding == quoted "Terraform plan"
+          "c4-image-joins" -> label == quoted "Image digest matches" && binding == quoted "Declared build binding"
           "c4-dynamic" -> quotedToken binding && dynamic n label
           _ -> quotedToken binding && label == quoted "Observed protocol traffic"
       _ -> False
