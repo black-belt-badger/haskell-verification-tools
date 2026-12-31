@@ -18,6 +18,7 @@ import System.Environment (getArgs)
 import System.Exit (die)
 import System.FilePath ((</>))
 import System.IO (IOMode(ReadMode), withBinaryFile)
+import Svg (renderSvg)
 import Verification.Cabal.Plan
 
 -- The plan names dependency units. Only select a component on a dependency
@@ -103,6 +104,7 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
+    ["render", assets, view, destination] -> renderSvg assets view destination
     [file, project, name, component, configuration, revision, destination] -> do
       (plan, unit, selected) <- selection file project name component configuration revision
       (root, graph) <- either die pure (buildGraph plan unit selected)
@@ -111,7 +113,8 @@ main = do
       (plan, unit, _) <- selection file project name component configuration revision
       moduleView plan unit component configuration revision inventory records >>= writeView destination "modules.puml"
     _ -> die ("Usage: plan-diagrams PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA NEW_OUTPUT_DIR\n" ++
-              "       plan-diagrams modules PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA INVENTORY CAPTURES NEW_OUTPUT_DIR")
+              "       plan-diagrams modules PLAN PROJECT_ROOT PACKAGE COMPONENT CONFIGURATION CHECKOUT_SHA INVENTORY CAPTURES NEW_OUTPUT_DIR\n" ++
+              "       plan-diagrams render ASSET_DIR VIEW_DIR NEW_OUTPUT_DIR")
 
 selection :: FilePath -> FilePath -> String -> String -> String -> String -> IO (Plan, Unit, Component)
 selection file project name component configuration revision = do
