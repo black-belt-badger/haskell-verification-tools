@@ -18,6 +18,7 @@ executable plan-diagrams
       C4
       ComposeDeployment
       Composition
+      KubernetesDeployment
       Modules
       Pages
       Publication

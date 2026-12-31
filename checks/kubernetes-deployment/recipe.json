@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "hekate",
+      "kind": "c4-kubernetes",
+      "capture": "kubernetes.json",
+      "configuration": "hekate-offline",
+      "defaultNamespace": "laboratory",
+      "files": [
+        "fixture/resources.json"
+      ]
+    }
+  ]
+}
