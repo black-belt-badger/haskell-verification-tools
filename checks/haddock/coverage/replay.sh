@@ -23,8 +23,11 @@ EOF
   grep -Fx "    commit: $revision" stack.yaml.lock
   grep -Fx '    subdir: haddock-bundles' stack.yaml.lock
   diff -u <(sed -n '/^snapshots:/,$p' "$root/stack.yaml.lock") <(sed -n '/^snapshots:/,$p' stack.yaml.lock)
+  install_root=--snapshot-install-root
 else
   stack+=(--stack-yaml "$root/stack.yaml")
+  install_root=--local-install-root
 fi
-"${stack[@]}" build haddock-bundles --copy-bins --local-bin-path "$scratch/bin"
-timeout -k 2s 40s "$root/checks/haddock/coverage/cases.sh" "$scratch/bin/haddock-bundles" "$inputs"
+"${stack[@]}" build haddock-bundles
+binary=$("${stack[@]}" path "$install_root")/bin/haddock-bundles
+timeout -k 2s 40s "$root/checks/haddock/coverage/cases.sh" "$binary" "$inputs"
