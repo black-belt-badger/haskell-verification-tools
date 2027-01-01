@@ -19,6 +19,8 @@ library
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Werror
+  c-sources:
+      cbits/pidfd.c
   build-depends:
       async
     , base >=4.20 && <5
