@@ -16,6 +16,7 @@ import qualified Data.Set as S
 import Sequence (Transcript(..), Track(..), Event(..), Observation(..), eventJSON, readTranscript)
 import SequenceSyntax (token)
 import System.IO.Error (catchIOError)
+import Verification.Diagrams.Wiring (wiringLabel)
 
 data C4View = Containers | Dynamic String
 
@@ -25,6 +26,7 @@ c4Source (Dynamic _) = "c4-dynamic"
 
 c4Include :: String -> String
 c4Include "c4-dynamic" = "!include <C4/C4_Dynamic>"
+c4Include "c4-components" = "!include <C4/C4_Component>"
 c4Include "c4-context" = "!include <C4/C4_Context>"
 c4Include "c4-compose" = "!include <C4/C4_Deployment>"
 c4Include "c4-kubernetes" = "!include <C4/C4_Deployment>"
@@ -165,23 +167,41 @@ c4Input kind bytes = case lines (C.unpack bytes) of
     case words title of
       ["title",scenario,"/",scope] -> guard (all token [scenario,scope] && title == unwords (words title))
       _ -> Nothing
+    (before,nodes,after,edges) <- if kind == "c4-components" then componentBody title (reverse body)
+      else let (elements,relations) = span (not . ("Rel(" `isPrefixOf`)) (reverse body)
+           in pure ([],elements,[],relations)
     let nodeMacro :: String
         nodeMacro
           | kind == "c4-context" = "System"
+          | kind == "c4-components" = "Component"
           | elem kind ["c4-compose","c4-kubernetes","c4-terraform","c4-image-joins"] = "Deployment_Node"
           | otherwise = "Container"
-        (nodes,edges) = span (not . ("Rel(" `isPrefixOf`)) (reverse body)
     ids <- traverse (node nodeMacro) nodes
     let aliases = S.fromList ids
     guard (not (null ids) && S.size aliases == length ids)
     guard (kind /= "c4-context" || (take 1 ids == ["c1"] && length ids > 1 &&
       map (arguments "Rel") edges ==
         [Just ["c1",ident,quoted "Declares external link",quoted "Compose configuration"] | ident <- drop 1 ids]))
+    guard (kind /= "c4-components" || (length ids <= 32 && map (arguments "Rel") edges ==
+      [Just [from,to,quoted "Passes result to",quoted "In-process wiring"] | (from,to) <- zip ids (drop 1 ids)]))
     guard (and (zipWith (edge aliases) [1 :: Int ..] edges))
     pure (C.pack (unlines (["@startuml",library,"!pragma layout smetana","skinparam defaultFontName DejaVu Sans",title] ++
-                          nodes ++ edges ++ ["@enduml"])))
+                          before ++ nodes ++ after ++ edges ++ ["@enduml"])))
   _ -> Nothing
   where
+    componentBody title (boundary:body) = do
+      statement <- stripSuffix " {" boundary
+      ["app",label] <- arguments "Container_Boundary" statement
+      ["title",executable,"/",run] <- pure (words title)
+      guard (label == quoted executable && all wiringLabel [executable,run])
+      let (nodes,rest) = break (== "}") body
+      "}":edges <- pure rest
+      pure ([boundary],nodes,["}"],edges)
+    componentBody _ [] = Nothing
+    stripSuffix suffix text = reverse <$> stripPrefix (reverse suffix) (reverse text)
+    node "Component" line = case arguments "Component" line of
+      Just [ident,label,"\"Haskell\""] | validAlias ident, Just name <- unquote label, wiringLabel name -> Just ident
+      _ -> Nothing
     node "System" line = case (arguments "System" line, arguments "System_Ext" line) of
       (Just ["c1",label,"\"Compose project\""],_) | contextLabel label -> Just "c1"
       (_,Just [ident,label,"\"External Compose link target\""])
@@ -218,6 +238,7 @@ c4Input kind bytes = case lines (C.unpack bytes) of
         case kind of
           "c4-context" -> from == "c1" && label == quoted "Declares external link" &&
             binding == quoted "Compose configuration"
+          "c4-components" -> label == quoted "Passes result to" && binding == quoted "In-process wiring"
           "c4-compose" -> elem binding (map quoted ["Required","Optional"]) &&
             elem label (map (quoted . ("Startup " ++)) composeConditions)
           "c4-kubernetes" -> label == quoted "Selects pod labels" && binding == quoted "Declared routing"

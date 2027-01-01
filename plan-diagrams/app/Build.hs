@@ -38,6 +38,7 @@ data Input
   | Modules ComponentInput FilePath FilePath
   | Sequence FilePath String
   | C4 C4View (Maybe (FilePath, String))
+  | Components (Maybe (FilePath, String, String))
   | ComposeDeployment FilePath ComposeScope
   | ComposeContext (Maybe (FilePath, ComposeScope))
   | KubernetesDeployment FilePath KubernetesScope
@@ -68,6 +69,8 @@ instance FromJSON View where
       "c4-containers" | KM.size o == 2 -> parse 2 (pure (C4 Containers Nothing))
                       | otherwise -> parse 4 (C4 Containers . Just <$> capture)
       "c4-dynamic" -> parse 5 (C4 <$> (Dynamic <$> o .: "track") <*> (Just <$> capture))
+      "c4-components" | KM.size o == 2 -> parse 2 (pure (Components Nothing))
+                      | otherwise -> parse 5 (Components . Just <$> ((,,) <$> o .: "capture" <*> o .: "run" <*> o .: "executable"))
       "c4-compose" -> parse 6 (ComposeDeployment <$> o .: "capture" <*> composeScope)
       "c4-context" | KM.size o == 2 -> parse 2 (pure (ComposeContext Nothing))
                    | otherwise -> parse 6 (ComposeContext . Just <$> ((,) <$> o .: "capture" <*> composeScope))
@@ -85,6 +88,7 @@ inputFiles (Dependencies (ComponentInput plan _ _ _)) = [plan]
 inputFiles (Modules (ComponentInput plan _ _ _) inventory captures) = [plan, inventory, captures]
 inputFiles (Sequence transcript _) = [transcript]
 inputFiles (C4 _ source) = maybe [] (pure . fst) source
+inputFiles (Components source) = [file | Just (file,_,_) <- [source]]
 inputFiles (ComposeDeployment capture _) = [capture]
 inputFiles (ComposeContext source) = maybe [] (pure . fst) source
 inputFiles (KubernetesDeployment capture _) = [capture]
@@ -96,6 +100,7 @@ sourceName (Dependencies _) = "dependencies.puml"
 sourceName (Modules _ _ _) = "modules.puml"
 sourceName (Sequence _ _) = "sequence.puml"
 sourceName (C4 view _) = c4Source view ++ ".puml"
+sourceName (Components _) = "c4-components.puml"
 sourceName (ComposeDeployment _ _) = "c4-compose.puml"
 sourceName (ComposeContext _) = "c4-context.puml"
 sourceName (KubernetesDeployment _ _) = "c4-kubernetes.puml"

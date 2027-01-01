@@ -11,12 +11,27 @@ build-type:     Simple
 extra-source-files:
     README.md
 
+library
+  exposed-modules:
+      Verification.Diagrams.Wiring
+  other-modules:
+      Paths_plan_diagrams
+  hs-source-dirs:
+      src
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends:
+      aeson
+    , base
+    , bytestring
+  default-language: Haskell2010
+
 executable plan-diagrams
   main-is: Main.hs
   other-modules:
       Build
       C4
       C4Project
+      Components
       ComposeDeployment
       Composition
       ImageJoins
@@ -40,6 +55,7 @@ executable plan-diagrams
     , containers
     , directory
     , filepath
+    , plan-diagrams
     , process
     , temporary
     , text
