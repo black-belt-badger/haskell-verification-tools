@@ -1,0 +1,7 @@
+services:
+  buyer:
+    external_links:
+      - fixture-relay:relay
+  seller:
+    external_links:
+      - fixture-relay
