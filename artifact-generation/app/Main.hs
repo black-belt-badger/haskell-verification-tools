@@ -7,13 +7,14 @@ import Control.Monad (unless, when)
 import Data.Aeson (FromJSON(..), eitherDecodeStrict', withObject, (.:))
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as B
-import Data.List (sort)
+import Data.Char (isAscii, isAlphaNum)
+import Data.List (dropWhileEnd, sort)
 import Data.Maybe (catMaybes, isJust)
 import qualified Data.Set as S
 import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, getCurrentDirectory, listDirectory)
-import System.Environment (getArgs)
+import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode(..), die)
-import System.FilePath ((</>), splitDirectories, takeDirectory)
+import System.FilePath ((</>), isAbsolute, splitDirectories, takeDirectory)
 import System.IO (IOMode(ReadMode), stderr, withBinaryFile)
 import System.IO.Error (catchIOError, isDoesNotExistError)
 import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
@@ -21,10 +22,11 @@ import System.Posix.Files
   ( FileStatus, createLink, fileMode, getSymbolicLinkStatus, intersectFileModes, isDirectory
   , isRegularFile, isSymbolicLink, nullFileMode, ownerExecuteMode, setFileMode
   )
-import System.Process (CreateProcess(cwd), proc, withCreateProcess, waitForProcess)
+import System.Process (CreateProcess(cwd, env), proc, readCreateProcessWithExitCode, withCreateProcess, waitForProcess)
 import Verification.Archive.Inventory
   ( Expected(..), Member(..), Problem(..), Reason(..), compareInventory, renderReport, sha256, validPath
   )
+import qualified Verification.Archive.Source as Archive
 
 data Mode = Check | Update deriving Eq
 data Recipe = Recipe Int FilePath FilePath FilePath [String] [FilePath]
@@ -41,13 +43,15 @@ main = do
   case args of
     ["check", file] -> generate Check file
     ["update", file] -> generate Update file
-    _ -> die "Usage: artifact-generation (check|update) RECIPE.json"
+    ["check-sdist", archive, package, file] -> checkSdist archive package file
+    _ -> die ("Usage: artifact-generation (check|update) RECIPE.json\n" ++
+              "       artifact-generation check-sdist ARCHIVE PACKAGE RECIPE.json")
 
-generate :: Mode -> FilePath -> IO ()
-generate mode recipe = do
+readRecipe :: FilePath -> IO Recipe
+readRecipe recipe = do
   bytes <- withBinaryFile recipe ReadMode (\handle -> B.hGet handle (256 * 1024 + 1))
   unless (B.length bytes <= 256 * 1024) (die "Artifact generation recipe exceeds 256 KiB")
-  Recipe schema working destination executable arguments outputs <- either die pure (eitherDecodeStrict' bytes)
+  value@(Recipe schema working destination executable arguments outputs) <- either die pure (eitherDecodeStrict' bytes)
   let owned = S.fromList outputs
       parents = S.fromList (concatMap (takeWhile (/= ".") . iterate takeDirectory . takeDirectory) outputs)
       safePath path = validPath path && ".git" `notElem` splitDirectories path
@@ -56,24 +60,17 @@ generate mode recipe = do
           not (null outputs) && all safePath outputs && S.size owned == length outputs &&
           S.disjoint owned parents)
     (die "Invalid artifact generation paths, argument vector or output inventory")
+  pure value
+
+generate :: Mode -> FilePath -> IO ()
+generate mode recipe = do
+  Recipe _ working destination executable arguments outputs <- readRecipe recipe
   root <- getCurrentDirectory
   _ <- requireDirectory root working
   parent <- requireDirectory root (takeDirectory destination)
-  withSystemTempDirectory "artifact-generation" $ \scratch -> do
-    let staged = scratch </> "output"
-    createDirectory staged
-    status <- withCreateProcess (proc executable (arguments ++ [staged])) {cwd = Just (root </> working)} $
-      \_ _ _ child -> waitForProcess child
-    case status of
-      ExitSuccess -> pure ()
-      ExitFailure code -> die ("Generator exited with status " ++ show code)
-    let blank = sha256 B.empty
-        layout = [Expected path blank Nothing | path <- S.toAscList owned]
-    _ <- requireDirectory scratch "output"
-    stagedEntries <- stageInventory staged ""
-    reject "Staged artifact inventory differs from the declaration" (compareInventory layout stagedEntries)
-    expected <- traverse (stagedFile staged) (S.toAscList owned)
+  withGenerated (\stage -> (proc executable (arguments ++ [stage])) {cwd = Just (root </> working)}) outputs $ \staged expected -> do
     let target = root </> destination
+        owned = S.fromList outputs
     withDestinationLock (mode == Update) parent $ do
       _ <- requireDirectory root (takeDirectory destination)
       destinationStatus <- optionalStatus target
@@ -88,6 +85,75 @@ generate mode recipe = do
           reject "Cannot replace a non-file artifact" [p | p@(Problem _ UnexpectedType) <- drift]
           unless (null drift) $
             install staged parent target destinationStatus owned
+
+withGenerated :: (FilePath -> CreateProcess) -> [FilePath] -> (FilePath -> [Expected] -> IO ()) -> IO ()
+withGenerated command outputs use =
+  withSystemTempDirectory "artifact-generation" $ \scratch -> do
+    let staged = scratch </> "output"
+    createDirectory staged
+    runProcess "Generator" (command staged)
+    let blank = sha256 B.empty
+        layout = [Expected path blank Nothing | path <- outputs]
+    _ <- requireDirectory scratch "output"
+    stagedEntries <- stageInventory staged ""
+    reject "Staged artifact inventory differs from the declaration" (compareInventory layout stagedEntries)
+    traverse (stagedFile staged) outputs >>= use staged
+
+runProcess :: String -> CreateProcess -> IO ()
+runProcess description command = do
+  status <- withCreateProcess command (\_ _ _ child -> waitForProcess child)
+  case status of
+    ExitSuccess -> pure ()
+    ExitFailure code -> die (description ++ " exited with status " ++ show code)
+
+checkSdist :: FilePath -> String -> FilePath -> IO ()
+checkSdist archive package recipe = do
+  Recipe _ working destination executable arguments outputs <- readRecipe recipe
+  (generator, args) <- case arguments of
+    "exec":name:"--":rest | executable == "stack" && packageName package && packageName name -> pure (name,rest)
+    _ -> die "Source archive verification expects a Stack exec recipe and a package name"
+  environment <- filter ((`notElem` ["STACK_YAML","GHC_ENVIRONMENT","GHC_PACKAGE_PATH"]) . fst) <$> getEnvironment
+  let stack extra = (proc "stack" (["--system-ghc","--no-install-ghc","--lock-file","error-on-write",
+                          "--stack-yaml","stack.yaml"] ++ extra)) {env = Just environment}
+      context = "Source archive " ++ show archive
+  withSystemTempDirectory "artifact-sdist" $ \scratch -> do
+    let extracted = scratch </> "archive"
+    unpacked <- Archive.readStackDistribution archive `catchIOError` \err ->
+      die (context ++ " could not be read: " ++ show err)
+    paths <- Archive.stageArchive extracted unpacked `catchIOError` \err ->
+      die (context ++ " could not be extracted: " ++ show err)
+    let roots = S.fromList [top | top:_ <- map splitDirectories paths]
+    top <- case S.toList roots of
+      [name] | all (notElem ".git" . splitDirectories) paths -> requireDirectory extracted name
+      _ -> die (context ++ " must contain one package root without Git metadata")
+    let wanted = [destination </> path | path <- outputs]
+        readReference path = do
+          observed <- observe top path
+          case observed of
+            Just (Regular _ digest executableMode) -> pure (Expected path digest (Just executableMode))
+            _ -> die (context ++ " missing regular member " ++ show path)
+    reference <- traverse readReference wanted
+    buildRoot <- requireDirectory top working
+    mapM_ (\path -> do
+      status <- optionalStatus (buildRoot </> path)
+      unless (maybe False isRegularFile status) (die (context ++ " missing packaged " ++ path)))
+      ["stack.yaml","stack.yaml.lock"]
+    let buildTarget = package ++ ":exe:" ++ generator
+    runProcess (context ++ " packaged build for " ++ buildTarget) ((stack ["build",buildTarget]) {cwd = Just buildRoot})
+    let pathCommand = (stack ["path","--local-install-root"]) {cwd = Just buildRoot}
+    (status, installedPath, diagnostic) <- readCreateProcessWithExitCode pathCommand ""
+    let installRoot = dropWhileEnd (== '\n') installedPath
+    unless (status == ExitSuccess && isAbsolute installRoot && '\n' `notElem` installRoot)
+      (die (context ++ " could not locate the packaged generator: " ++ diagnostic))
+    let binary = installRoot </> "bin" </> generator
+    let packagedGenerator stage = (proc binary (args ++ [stage])) {cwd = Just buildRoot, env = Just environment}
+    withGenerated packagedGenerator outputs $ \_ generated ->
+      reject (context ++ " packaged generator differs from archived artifacts")
+        (compareInventory reference [Regular (destination </> path) digest bit | Expected path digest (Just bit) <- generated])
+  where
+    packageName [] = False
+    packageName name@(first:_) = isAscii first && isAlphaNum first &&
+      all (\c -> isAscii c && (isAlphaNum c || elem c ("-_" :: String))) name
 
 optionalStatus :: FilePath -> IO (Maybe FileStatus)
 optionalStatus path = catchIOError (Just <$> getSymbolicLinkStatus path) $ \err ->

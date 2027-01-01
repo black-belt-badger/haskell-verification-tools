@@ -28,6 +28,7 @@ executable artifact-generation
     , directory
     , filepath
     , process
+    , source-archive
     , temporary
     , unix
   default-language: Haskell2010

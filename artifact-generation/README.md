@@ -40,5 +40,26 @@ they change the destination. The generator is responsible for writing
 its output only to the supplied directory.
 
 Build the executable from a tools-only Stack project pinned to a full
-commit with the `archive-inventory` and `artifact-generation` subdirs.
+commit with the `archive-inventory`, `artifact-generation` and `source-archive` subdirs.
 See the [bounded clean Stack replay](../checks/artifact-generation/README.md).
+
+## Check a Stack source distribution
+
+Use the same recipe with the exact archive from `stack sdist`.
+
+~~~sh
+artifact-generation check-sdist \
+  "$archive" sec-edgar-brick-demo ci/generation.json
+~~~
+
+The command uses the bounded Stack source distribution reader, checks
+archived members before building, and invokes
+the packaged executable from a private extracted project. It uses the
+packaged `stack.yaml` and `stack.yaml.lock` and the recipe's
+`stack exec EXECUTABLE --` form. The package argument selects the
+generator build target. Provision the compiler and pinned dependencies
+in advance for offline use. The tool executes packaged Haskell code, so
+verify source archives you trust.
+
+The [source archive replay](../checks/artifact-sdist/README.md) covers
+missing members, byte drift and build failures.
