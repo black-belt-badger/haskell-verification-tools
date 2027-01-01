@@ -72,6 +72,32 @@ commit that passed push CI. Keep the existing repository URL,
 A rename is deferred because it would require coordinated changes to
 consumer configurations, lock files and workflows.
 
+## Reuse the Stack demo CI job
+
+The [Stack demo workflow](.github/workflows/stack-demo-verify.yml) runs
+the caller's `ci/verify.sh` and checks tracked Cabal files and the
+Stack lockfile for drift. The caller retains its triggers and test policy.
+Use read-only contents access and pin the full workflow revision.
+
+~~~yaml
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    uses: black-belt-badger/haskell-verification-tools/.github/workflows/stack-demo-verify.yml@FULL_LANDED_SHA
+    with:
+      ghc-version: '9.10.3'
+      stack-version: '3.11.1'
+~~~
+
+GitHub displays the called job as `offline / verify`. Check the
+required-check configuration when adopting the reusable job.
+
 ## Follow one requirement to its evidence
 
 Consider the rule **BEACON-1** — the counter must stay below two. This
