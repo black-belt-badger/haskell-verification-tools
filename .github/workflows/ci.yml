@@ -295,6 +295,15 @@ jobs:
             (map(select(.category == "Shipped" and .key.artifact == "cabal")) | length == 3) and
             (map(select(.key.path == "ci/Verify.hs" and .key.caller == "callProcess")) | length == 1)
           ' "$fixture/python.jsonl"
+      - name: Replay shared Stack and npm Git pin checks offline
+        run: timeout -k 5s 240s ./checks/shared-git-pin/replay.sh --local "$RUNNER_TEMP/shared-git-pin-evidence"
+      - name: Retain shared Git pin replay evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shared-git-pin-evidence
+          path: ${{ runner.temp }}/shared-git-pin-evidence
+          if-no-files-found: error
+          retention-days: 7
   quint-consumer:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

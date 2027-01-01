@@ -1,0 +1,10 @@
+name: shared-git-pin
+version: 0.1.0.0
+synopsis: Check one shared Git dependency pin across Stack and npm
+extra-source-files: README.md
+executables:
+  shared-git-pin:
+    main: Main.hs
+    source-dirs: app
+    ghc-options: -Wall -Wcompat -Werror
+    dependencies: [aeson, base, bytestring, cabal-origin, containers, directory, yaml]
