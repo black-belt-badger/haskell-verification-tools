@@ -1,0 +1,22 @@
+[
+  {
+    "event": "portable/reply",
+    "requirement": {
+      "id": "HK-PORT-01",
+      "repository": "diagram-fixture/requirements",
+      "revision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "path": "packages/hekate-shared/src/Hekate/Contract.hs",
+      "line": 24
+    }
+  },
+  {
+    "event": "roundtrip/reply",
+    "requirement": {
+      "id": "HK-PORT-02",
+      "repository": "diagram-fixture/requirements",
+      "revision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "path": "packages/hekate-shared/src/Hekate/Contract.hs",
+      "line": 34
+    }
+  }
+]

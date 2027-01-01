@@ -109,7 +109,8 @@ jobs:
               if .kind == "project-overview" and (.roots | type == "array" and length > 0 and length <= 32)
               then .roots[].input.repository
               elif .kind == "c4-project" and (.scenarios | type == "array" and length > 0 and length <= 16)
-              then .scenarios[] | (.build, .runtime, .libraries[]) | .repository
+              then .scenarios[] | ((.build, .runtime, .libraries[]) | .repository),
+                (.requirementReferences[]? | .requirement.repository)
               else error("Invalid project roots") end;
             [.[] | repositories |
               if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}/[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}$")

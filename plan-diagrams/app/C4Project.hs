@@ -11,6 +11,7 @@ import qualified Data.ByteString.Lazy as L
 import Data.Char (isHexDigit, toLower)
 import Data.List (isPrefixOf, sortOn)
 import qualified Data.Set as S
+import Requirements (Reference, readReferences, referenceFields, referenceLinks, validateObservedReferences)
 import SequenceSyntax (token)
 import System.Directory (canonicalizePath, createDirectory, doesPathExist, renameDirectory)
 import System.Exit (die)
@@ -20,7 +21,7 @@ import Svg (renderSvg)
 
 data Catalog = Catalog Int [Member] [Scenario]
 data Scenario = Scenario Member Member String String
-data Runtime = Runtime Int String String String String String String [Value] [Value] [Value]
+data Runtime = Runtime Int String String String String String String [Value] [Value] [Value] [Reference]
 
 instance FromJSON Catalog where
   parseJSON = withObject "C4 project catalog" $ \o -> do
@@ -36,7 +37,7 @@ instance FromJSON Runtime where
   parseJSON = withObject "published C4 runtime evidence" $ \o ->
     Runtime <$> o .: "schema" <*> o .: "kind" <*> o .: "scope" <*> o .: "run" <*> o .: "track"
       <*> o .: "outcome" <*> (map toLower <$> o .: "buildEvidenceSha256")
-      <*> o .: "containers" <*> o .: "relationships" <*> o .: "omissions"
+      <*> o .: "containers" <*> o .: "relationships" <*> o .: "omissions" <*> readReferences o
 
 composeC4 :: FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 composeC4 catalog artifacts assets destination = do
@@ -74,9 +75,10 @@ composeScenario artifacts assets libraries runs (Scenario app runtime run track)
   Observation _ _ root nodes _ <- observePinned app build
   ensure (isExecutable root) ("Expected an executable build for " ++ name app)
   PinnedView source evidence _ renderPath renderPin provenance <- readPinnedView "c4-dynamic" artifacts runtime
-  Runtime schema kind scope observedRun observedTrack outcome observedBuild containers relationships omissions <- decode evidence
+  Runtime schema kind scope observedRun observedTrack outcome observedBuild containers relationships omissions refs <- decode evidence
   ensure (schema == 1 && kind == "c4-dynamic" && scope == "test-run" && observedRun == run &&
           observedTrack == track && observedBuild == buildHash) ("C4 run, track or build pin mismatch for " ++ name app)
+  either die pure (validateObservedReferences relationships refs)
   let target = runs </> name app
       relative = "scenarios" </> name app
   rendered <- case (renderPath,renderPin) of
@@ -102,16 +104,17 @@ composeScenario artifacts assets libraries runs (Scenario app runtime run track)
       unavailable = [object ["identity" .= key, "reason" .=
                        (if null candidates then "no-matching-library-publication" else "ambiguous-library-publication" :: String)] |
                        (key,candidates) <- links, length candidates /= 1]
-      index = object ["name" .= name app, "build" .= buildProvenance, "runtime" .= provenance, "root" .= root,
+      index = object (["name" .= name app, "build" .= buildProvenance, "runtime" .= provenance, "root" .= root,
         "run" .= run, "track" .= track, "libraries" .= map snd matches, "libraryOmissions" .= unavailable,
         "evidence" .= (relative </> "evidence.json"), "renderSha256" .= renderPin, "diagram" .=
-          if rendered then Just (relative </> "c4-dynamic.svg") else Nothing]
+          if rendered then Just (relative </> "c4-dynamic.svg") else Nothing] ++ referenceFields refs)
       summary = ["## " ++ name app, "",
         "[Run evidence](" ++ relative </> "evidence.json" ++ ") · [Executable build](" ++
           detailUrl (repository app) (publicationRevision app) (view app) ++ ")"] ++
         ["[Observed dynamic view](" ++ relative </> "c4-dynamic.svg" ++ ")" | rendered] ++
         ["- [" ++ name member ++ "](" ++ detailUrl (repository member) (publicationRevision member) (view member) ++ ")"
-          | (member,_) <- matches] ++ [""]
+          | (member,_) <- matches] ++
+        ["- Requirement reference [" ++ ident ++ "](" ++ url ++ ")" | (ident,url) <- referenceLinks refs] ++ [""]
   pure (index,summary)
 
 componentOf :: Key -> String

@@ -39,6 +39,7 @@ executable plan-diagrams
       Modules
       Pages
       Publication
+      Requirements
       Sequence
       SequenceSyntax
       Svg

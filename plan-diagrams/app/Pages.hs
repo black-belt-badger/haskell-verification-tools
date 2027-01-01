@@ -11,6 +11,7 @@ import qualified Data.ByteString.Lazy as L
 import Data.Char (isHexDigit, toLower)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import Requirements (Reference, readReferences, referenceLinks, requirementRepository, validateObservedReferences)
 import SequenceSyntax (token)
 import System.Directory (canonicalizePath, createDirectory, doesPathExist, removeFile, renameDirectory)
 import System.Exit (die)
@@ -27,8 +28,8 @@ data Overview = Overview Int String [Root]
 data Root = Root String String String String
 data C4Index = C4Index Int String String [Scenario]
 data Scenario = Scenario
-  String String String Root Root [Root] String String (Maybe String) (Maybe String)
-data RunEvidence = RunEvidence Int String String String String String [Value] [Value] [Value]
+  String String String Root Root [Root] String String (Maybe String) (Maybe String) [Reference]
+data RunEvidence = RunEvidence Int String String String String String [Value] [Value] [Value] [Reference]
 
 instance FromJSON Destination where
   parseJSON = withObject "Pages destination receipt" $ \o ->
@@ -57,12 +58,12 @@ instance FromJSON Scenario where
     hash <- withObject "C4 runtime pin" (.: "evidenceSha256") runtime
     libraries <- o .: "libraries" >>= traverse pinnedRoot
     Scenario <$> o .: "name" <*> o .: "run" <*> o .: "track" <*> pure app <*> pure observed
-      <*> pure libraries <*> pure hash <*> o .: "evidence" <*> o .: "diagram" <*> o .: "renderSha256"
+      <*> pure libraries <*> pure hash <*> o .: "evidence" <*> o .: "diagram" <*> o .: "renderSha256" <*> readReferences o
 
 instance FromJSON RunEvidence where
   parseJSON = withObject "C4 run evidence" $ \o ->
     RunEvidence <$> o .: "schema" <*> o .: "kind" <*> o .: "scope" <*> o .: "run" <*> o .: "track"
-      <*> o .: "outcome" <*> o .: "containers" <*> o .: "relationships" <*> o .: "omissions"
+      <*> o .: "outcome" <*> o .: "containers" <*> o .: "relationships" <*> o .: "omissions" <*> readReferences o
 
 ensure :: Bool -> String -> IO ()
 ensure ok message = unless ok (die message)
@@ -97,6 +98,9 @@ checkDirectory path = do
 validRoot :: Root -> Bool
 validRoot (Root label repo pin view) = all segment [label,view] && validRepository repo && validRevision pin
 
+rootRepository :: Root -> String
+rootRepository (Root _ repo _ _) = repo
+
 pages :: FilePath -> Maybe FilePath -> FilePath -> FilePath -> FilePath -> IO ()
 pages bundle c4 receipt assets destination = do
   Destination schema repository revision visibility sitePublic members <- readFileBounded small receipt >>= decode
@@ -108,9 +112,9 @@ pages bundle c4 receipt assets destination = do
   Overview version kind roots <- decode evidence
   ensure (version == 1 && kind == "project-overview" && not (null roots) && length roots <= 32)
     "Expected a bounded composed project overview"
-  let visible (Root _ repo _ _) = (map toLower repo == map toLower repository) || M.lookup repo members == Just True
+  let visible repo = (map toLower repo == map toLower repository) || M.lookup repo members == Just True
   ensure (all validRoot roots) "Invalid Pages target detail"
-  ensure (all visible roots) "A member publication is outside the Pages audience"
+  ensure (all (visible . rootRepository) roots) "A member publication is outside the Pages audience"
   c4Input <- traverse (readC4Index visible) c4
   source <- readFileBounded small (bundle </> "dependencies.puml")
   svg <- readFileBounded large (bundle </> "dependencies.svg")
@@ -152,15 +156,16 @@ html repository roots hasC4 = unlines
 rootLink :: Root -> String
 rootLink (Root label repo pin view) = "<li><a href=\"" ++ detailUrl repo pin view ++ "\">" ++ label ++ "</a></li>"
 
-readC4Index :: (Root -> Bool) -> FilePath -> IO (FilePath, B.ByteString, [Scenario])
+readC4Index :: (String -> Bool) -> FilePath -> IO (FilePath, B.ByteString, [Scenario])
 readC4Index visible bundle = do
   checkDirectory bundle
   checkDirectory (bundle </> "scenarios")
   evidence <- readFileBounded large (bundle </> "evidence.json")
   C4Index schema kind scope scenarios <- decode evidence
-  let labels = [label | Scenario label _ _ _ _ _ _ _ _ _ <- scenarios]
-      members = concat [build:runtime:libraries | Scenario _ _ _ build runtime libraries _ _ _ _ <- scenarios]
-      validScenario (Scenario label run track _ _ libraries hash path diagram render) =
+  let labels = [label | Scenario label _ _ _ _ _ _ _ _ _ _ <- scenarios]
+      members = concat [build:runtime:libraries | Scenario _ _ _ build runtime libraries _ _ _ _ _ <- scenarios]
+      sources = [requirementRepository ref | Scenario _ _ _ _ _ _ _ _ _ _ refs <- scenarios, ref <- refs]
+      validScenario (Scenario label run track _ _ libraries hash path diagram render _) =
         segment label && token run && token track && length libraries <= 32 &&
         fullDigest hash && path == ("scenarios" </> label </> "evidence.json") &&
         case (diagram,render) of
@@ -170,7 +175,8 @@ readC4Index visible bundle = do
   ensure (schema == 1 && kind == "c4-project" && scope == "separate-test-runs" &&
           not (null scenarios) && length scenarios <= 16 && length labels == S.size (S.fromList labels) &&
           all validScenario scenarios && all validRoot members) "Invalid C4 Pages index"
-  ensure (all visible members) "A C4 member publication is outside the Pages audience"
+  ensure (all (visible . rootRepository) members) "A C4 member publication is outside the Pages audience"
+  ensure (all visible sources) "A C4 requirement source is outside the Pages audience"
   pure (bundle,evidence,scenarios)
   where
     fullDigest value = length value == 64 && all isHexDigit value
@@ -181,7 +187,7 @@ publishC4Site assets site repository (bundle,evidence,scenarios) = do
   createDirectory root
   createDirectory (root </> "scenarios")
   B.writeFile (root </> "evidence.json") evidence
-  rows <- forM scenarios $ \scenario@(Scenario label _ _ _ _ _ hash _ _ _) -> do
+  rows <- forM scenarios $ \scenario@(Scenario label _ _ _ _ _ hash _ _ _ _) -> do
     svg <- publishScenario assets bundle root scenario
     pure (object ["name" .= label, "evidenceSha256" .= hash, "svgSha256" .= svg])
   writeFile (root </> "index.html") (unlines
@@ -194,15 +200,17 @@ publishC4Site assets site repository (bundle,evidence,scenarios) = do
   pure (object ["evidenceSha256" .= hashBytes evidence, "scenarios" .= rows])
 
 publishScenario :: FilePath -> FilePath -> FilePath -> Scenario -> IO (Maybe String)
-publishScenario assets bundle root (Scenario label run track _ _ _ hash relative diagram render) = do
+publishScenario assets bundle root (Scenario label run track _ _ _ hash relative diagram render indexedRefs) = do
   let input = bundle </> "scenarios" </> label
       target = root </> "scenarios" </> label
   checkDirectory input
   evidence <- readFileBounded large (bundle </> relative)
   ensure (hashBytes evidence == hash) ("C4 Pages evidence digest mismatch for " ++ label)
-  RunEvidence schema kind scope observedRun observedTrack outcome containers relationships omissions <- decode evidence
+  RunEvidence schema kind scope observedRun observedTrack outcome containers relationships omissions refs <- decode evidence
   ensure (schema == 1 && kind == "c4-dynamic" && scope == "test-run" && observedRun == run && observedTrack == track)
     ("C4 Pages run or track mismatch for " ++ label)
+  ensure (refs == indexedRefs) ("C4 Pages requirement references differ from the run evidence for " ++ label)
+  either die pure (validateObservedReferences relationships refs)
   case (diagram,render) of
     (Just _,Just pin) | outcome == "passed" && not (null containers || null relationships) -> do
       source <- readFileBounded small (input </> "c4-dynamic.puml")
@@ -223,10 +231,12 @@ publishScenario assets bundle root (Scenario label run track _ _ _ hash relative
     _ -> die ("Expected a C4 Pages render or recorded omission for " ++ label)
 
 scenarioHtml :: Scenario -> [String]
-scenarioHtml (Scenario label _ _ build _ libraries _ evidence diagram _) =
+scenarioHtml (Scenario label _ _ build _ libraries _ evidence diagram _ refs) =
   ["<section><h2>" ++ label ++ "</h2><p><a href=\"" ++ evidence ++ "\">Run evidence</a></p>"] ++
   case diagram of
     Just path -> ["<p><img src=\"" ++ path ++ "\" alt=\"Observed messages for " ++ label ++ "\"></p>"] ++ links
     Nothing -> ["<p>This run has omission evidence.</p>"] ++ links
   where
-    links = ["<ul>"] ++ map rootLink (build:libraries) ++ ["</ul></section>"]
+    links = ["<ul>"] ++ map rootLink (build:libraries) ++
+      ["<li>Requirement reference <a href=\"" ++ url ++ "\">" ++ ident ++ "</a></li>" | (ident,url) <- referenceLinks refs] ++
+      ["</ul></section>"]
