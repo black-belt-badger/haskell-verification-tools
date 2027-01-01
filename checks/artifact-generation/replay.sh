@@ -18,12 +18,12 @@ if [[ ${1:---local} == --pin ]]; then
 extra-deps:
 - git: https://github.com/black-belt-badger/haskell-verification-tools.git
   commit: '$revision'
-  subdirs: [archive-inventory, artifact-generation]
+  subdirs: [archive-inventory, artifact-generation, source-archive]
 EOF
   stack --system-ghc --no-install-ghc build artifact-generation
-  test "$(grep -Fxc "    commit: $revision" stack.yaml.lock)" -eq 4
-  echo "Locked both packages at $revision"
-  for package in archive-inventory artifact-generation; do
+  test "$(grep -Fxc "    commit: $revision" stack.yaml.lock)" -eq 6
+  echo "Locked all three packages at $revision"
+  for package in archive-inventory artifact-generation source-archive; do
     test "$(grep -Fxc "    subdir: $package" stack.yaml.lock)" -eq 2
   done
   diff -u <(sed -n '/^snapshots:/,$p' "$root/stack.yaml.lock") <(sed -n '/^snapshots:/,$p' stack.yaml.lock)
@@ -34,4 +34,6 @@ else
 fi
 "${stack[@]}" build artifact-generation
 binary=$("${stack[@]}" path "$install_root")/bin/artifact-generation
-"${stack[@]}" exec -- timeout -k 5s 200s "$root/checks/artifact-generation/cases.sh" "$binary" "$output"
+cases=artifact-generation
+if [[ ${3:-} == --sdist ]]; then cases=artifact-sdist; fi
+"${stack[@]}" exec -- timeout -k 5s 200s "$root/checks/$cases/cases.sh" "$binary" "$output"
