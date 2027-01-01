@@ -364,11 +364,38 @@ A `c4-containers` entry with only `kind` and `name` records
 `no-runtime-evidence`. Use it for library-only builds. A skipped
 test or a dynamic track with no supported interactions also produces
 omission evidence. A declared missing, invalid or stale transcript
-fails the build. Component containment remains tracked in
-[#16](https://github.com/black-belt-badger/haskell-verification-tools/issues/16).
+fails the build.
 
 See the [bounded Hekate fixture](../checks/c4-views/README.md) for a
 recipe and both protocol versions.
+
+## Generate a C4 component view from executable wiring
+
+The `Verification.Diagrams.Wiring` library in `plan-diagrams` supports
+typed, in-process pipelines. Wrap a callable group with `component`.
+Use `connect` to feed the result of one group into the next. The
+executable uses this same wiring to run the actions and capture the
+component declarations and connection call sites.
+
+Call `runWiringCaptured` with a fresh capture path under
+`PLAN_DIAGRAMS_CAPTURE_DIR`, the full checkout revision, the run ID,
+the assembled wiring and its input. It writes the capture after the
+actions return. Use `runWiring` for runs that need no capture. The
+capture records the executable name and Haskell module coordinates.
+It omits inputs, results and filesystem paths.
+
+Add a `c4-components` recipe view with `capture`, `run` and
+`executable`. The build verifies those identities against the checkout
+and renders one executable boundary, its wired groups and their
+directed result handoffs. The supported shape is one linear pipeline
+of at most 32 uniquely named groups. An entry with only `kind` and
+`name` records `no-explicit-component-wiring`. Use that entry when the
+evidence consists of a build target, imports, or process observations
+alone. A configured capture must be fresh and valid. The standard
+write and drift-check commands handle changes to the diagram or its
+removal.
+
+See the [bounded Hekate wiring fixture](../checks/c4-components/README.md).
 
 ## Generate a declared Compose deployment view
 

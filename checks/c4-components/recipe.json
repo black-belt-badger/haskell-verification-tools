@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "contract",
+      "kind": "c4-components",
+      "capture": "wiring.json",
+      "run": "contract",
+      "executable": "hekate-component-fixture"
+    },
+    {"name": "unsupported", "kind": "c4-components"}
+  ]
+}
