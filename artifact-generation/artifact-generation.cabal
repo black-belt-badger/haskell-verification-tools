@@ -1,0 +1,33 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           artifact-generation
+version:        0.1.0.0
+synopsis:       Stage and verify declared generated artifacts
+build-type:     Simple
+extra-source-files:
+    README.md
+
+executable artifact-generation
+  main-is: Main.hs
+  other-modules:
+      Atomic
+      Paths_artifact_generation
+  hs-source-dirs:
+      app
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends:
+      aeson
+    , archive-inventory
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , process
+    , temporary
+    , unix
+  default-language: Haskell2010

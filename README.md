@@ -17,6 +17,7 @@ whether the results support its requirements.
 | Did Cabal use my checkout? | [cabal-origin](cabal-origin/README.md) · library | Dependency paths, package origins and checks on installed files |
 | Which libraries, tools and modules does this component use? | [plan-diagrams](plan-diagrams/README.md) · command | Cabal plan edges, GHC-resolved imports and PlantUML source |
 | Did the release include the right files? | [archive-inventory](archive-inventory/README.md) · library | Missing, unexpected or changed files and executable permissions |
+| Are generated files ready to commit? | [artifact-generation](artifact-generation/README.md) · command | Staged updates and read-only checks of declared outputs |
 | Can I stage this source archive? | [source-archive](source-archive/README.md) · library | Bounded archive review and staging using SEC/EDGAR or Ollama policy |
 | Did the archive reviewer stop reading at the limit? | [archive-read-check](archive-read-check/README.md) · command | Measured reads from files and pipes for the SEC/EDGAR reviewer |
 | Will the documentation work outside the build directory? | [haddock-bundles](haddock-bundles/README.md) · command | Packaged API documentation and offline checks for links and anchors |

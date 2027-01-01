@@ -1,0 +1,10 @@
+name: artifact-generation
+version: 0.1.0.0
+synopsis: Stage and verify declared generated artifacts
+extra-source-files: README.md
+executables:
+  artifact-generation:
+    main: Main.hs
+    source-dirs: app
+    ghc-options: -Wall -Wcompat -Werror
+    dependencies: [aeson, archive-inventory, base, bytestring, containers, directory, filepath, process, temporary, unix]
