@@ -10,15 +10,16 @@ import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (parseEither)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as L
-import Data.Char (isAscii, isAlphaNum, isHexDigit, toLower)
+import Data.Char (isHexDigit, toLower)
 import Data.List (sortOn)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Data.Version (showVersion)
 import qualified Paths_plan_diagrams as Package
+import Requirements (identifier, segment, validRepository)
 import System.Directory (canonicalizePath, createDirectory, doesPathExist, renameDirectory)
 import System.Exit (die)
-import System.FilePath ((</>), dropTrailingPathSeparator, splitDirectories, takeDirectory)
+import System.FilePath ((</>), dropTrailingPathSeparator, takeDirectory)
 import System.IO (IOMode(ReadMode), withBinaryFile)
 import System.IO.Temp (withTempDirectory)
 import System.Posix.Files (getSymbolicLinkStatus, isDirectory, isRegularFile)
@@ -100,13 +101,6 @@ instance ToJSON Key where
         Unit ident -> object ["unit" .= ident]
         Content archive descriptor -> object ["archiveSha256" .= archive, "descriptorSha256" .= descriptor]
 
-identifier :: String -> Bool
-identifier text = not (null text) && length text <= 160 &&
-  all (\c -> isAscii c && (isAlphaNum c || elem c ("-_.+" :: String))) text
-
-segment :: String -> Bool
-segment text = identifier text && text /= "." && text /= ".."
-
 hex :: Int -> String -> Bool
 hex size text = length text == size && all isHexDigit text
 
@@ -137,11 +131,6 @@ detail member = detailUrl (repository member) (publicationRevision member) (view
 detailUrl :: String -> String -> String -> String
 detailUrl repo revision target = "https://github.com/" ++ repo ++ "/blob/" ++ revision ++
   "/derived/repo/diagrams/" ++ target ++ "/dependencies.svg"
-
-validRepository :: String -> Bool
-validRepository namespace = case splitDirectories namespace of
-  [owner, repo] -> all segment [owner,repo] && namespace == owner ++ "/" ++ repo
-  _ -> False
 
 validMember :: Member -> Bool
 validMember member = all segment [name member,bundle member,view member] && validRepository (repository member) &&

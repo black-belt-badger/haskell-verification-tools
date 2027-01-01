@@ -13,6 +13,7 @@ import Data.Char (isAlpha, isAscii, isAlphaNum, isDigit, isHexDigit)
 import Data.List (intercalate, isPrefixOf, sortOn, stripPrefix)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import Requirements (referenceEvent, referenceFields)
 import Sequence (Transcript(..), Track(..), Event(..), Observation(..), eventJSON, readTranscript)
 import SequenceSyntax (token)
 import System.IO.Error (catchIOError)
@@ -41,7 +42,7 @@ c4View :: C4View -> String -> Maybe (FilePath, String) -> IO (Value, Maybe Strin
 c4View mode revision source = case source of
   Nothing -> pure (evidence [] [] [] [omission "no-runtime-evidence"], Nothing)
   Just (file, run) -> do
-    (Transcript _ _ _ scenario binding protocol outcome producer fingerprint _ recorded buildDigest, _) <-
+    (Transcript _ _ _ scenario binding protocol outcome producer fingerprint _ recorded buildDigest refs, _) <-
       readTranscript file revision run `catchIOError` \_ -> fail "Missing, invalid or stale C4 transcript"
     let tracks = sortOn (\(Track label _) -> label) recorded
         selected = case mode of
@@ -59,6 +60,7 @@ c4View mode revision source = case source of
         candidates = [message | Track track events <- selected, event <- events, Just message <- [toMessage track event]]
         known (Message _ _ from to _) = M.member from processMap && M.member to processMap
         accepted = filter known candidates
+        visibleRefs = S.fromList [ref | Message _ (Event ref _ _) _ _ _ <- accepted]
         omitted = [object ["reason" .= ("unconfirmed-process" :: String), "track" .= track, "event" .= ref] |
                     message@(Message track (Event ref _ _) _ _ _) <- candidates, not (known message)]
         participants = case mode of
@@ -81,7 +83,8 @@ c4View mode revision source = case source of
           | otherwise = "no-observed-interactions"
         capture = ["run" .= run, "scenario" .= scenario, "binding" .= binding, "protocol" .= protocol,
                    "outcome" .= outcome, "producer" .= producer, "sourceSha256" .= fingerprint] ++
-                  ["buildEvidenceSha256" .= digest | Just digest <- [buildDigest]]
+                  ["buildEvidenceSha256" .= digest | Just digest <- [buildDigest]] ++
+                  referenceFields (filter (( `S.member` visibleRefs) . referenceEvent) refs)
         missing = [omission emptyReason | null participants] ++ omitted
         suffix = case mode of { Containers -> "containers"; Dynamic track -> track }
         statements = case mode of

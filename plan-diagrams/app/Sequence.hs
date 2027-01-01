@@ -12,12 +12,13 @@ import Data.Char (isHexDigit)
 import Data.List (intercalate, sortOn)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import Requirements (Reference, readReferences, referenceFields, validateReferences)
 import SequenceSyntax (token)
 import System.FilePath.Posix (isRelative, splitDirectories)
 import System.IO (IOMode(ReadMode), withBinaryFile)
 import Verification.Cabal.JSON (uniqueJSON)
 
-data Transcript = Transcript Int String String String String String String String String [String] [Track] (Maybe String)
+data Transcript = Transcript Int String String String String String String String String [String] [Track] (Maybe String) [Reference]
 data Track = Track String [Event]
 data Event = Event String String Observation
 
@@ -34,11 +35,12 @@ fields o expected = unless (S.fromList (KM.keys o) == S.fromList expected) $
 
 instance FromJSON Transcript where
   parseJSON = withObject "observed transcript" $ \o -> do
-    fields (KM.delete "buildEvidenceSha256" o)
+    fields (KM.delete "requirementReferences" (KM.delete "buildEvidenceSha256" o))
       ["schema","revision","run","scenario","binding","protocol","outcome","producer","sourceSha256","participants","tracks"]
     Transcript <$> o .: "schema" <*> o .: "revision" <*> o .: "run"
       <*> o .: "scenario" <*> o .: "binding" <*> o .: "protocol" <*> o .: "outcome"
       <*> o .: "producer" <*> o .: "sourceSha256" <*> o .: "participants" <*> o .: "tracks" <*> o .:? "buildEvidenceSha256"
+      <*> readReferences o
 
 instance FromJSON Track where
   parseJSON = withObject "ordered track" $ \o -> do
@@ -119,7 +121,7 @@ readTranscript file expectedRevision expectedRun = do
   pure (transcript, gaps)
 
 validateTranscript :: String -> String -> Transcript -> Either String [Value]
-validateTranscript expectedRevision expectedRun (Transcript schema revision run scenario binding protocol outcome producer sourceDigest people tracks buildDigest) = do
+validateTranscript expectedRevision expectedRun (Transcript schema revision run scenario binding protocol outcome producer sourceDigest people tracks buildDigest refs) = do
   ensure (hex 40 revision && expectedRevision == revision && expectedRun == run) "Transcript revision or run does not match the requested capture"
   ensure (schema == 1 && hex 64 sourceDigest && maybe True (hex 64) buildDigest && not (null producer) && isRelative producer &&
           all (\part -> token part && part `notElem` [".",".."]) (splitDirectories producer) &&
@@ -130,25 +132,29 @@ validateTranscript expectedRevision expectedRun (Transcript schema revision run 
       allEvents = concat [events | Track _ events <- tracks]
   ensure (unique [name | Track name _ <- tracks] && unique (map eventRef allEvents)) "Repeated track ID or observation reference"
   ensure (outcome == "passed" || null allEvents) "Skipped test supplied stale observations"
+  validateReferences (S.fromList [ref | Event ref _ observation <- allEvents, interaction observation]) refs
   concat <$> traverse (validateTrack observers) (sortOn (\(Track name _) -> name) tracks)
   where hex n text = length text == n && all isHexDigit text
+        interaction (Spawn _) = False
+        interaction Exit = False
+        interaction _ = True
 
 project :: Transcript -> [Value] -> (Value, Maybe String)
-project (Transcript _ revision run scenario binding protocol outcome producer sourceDigest _ tracks _) gaps =
+project (Transcript _ revision run scenario binding protocol outcome producer sourceDigest _ tracks _ refs) gaps =
   let sorted = sortOn (\(Track name _) -> name) tracks
       allEvents = concat [events | Track _ events <- sorted]
       observed = S.toAscList (S.fromList (concat [from : target observation | Event _ from observation <- allEvents]))
       aliases = M.fromAscList (zip observed ["p" ++ show n | n <- [1 :: Int ..]])
       alias person = aliases M.! person
       emptyReason = if outcome == "skipped" then "test-skipped" else "no-observations" :: String
-      evidence = object
+      evidence = object (
         [ "schema" .= (1 :: Int), "kind" .= ("observed-sequence" :: String)
         , "checkoutRevision" .= revision, "run" .= run, "scenario" .= scenario
         , "binding" .= binding, "protocol" .= protocol, "outcome" .= outcome
         , "producer" .= producer, "sourceSha256" .= sourceDigest
         , "participants" .= [object ["id" .= person, "alias" .= alias person] | person <- observed]
         , "tracks" .= [object ["id" .= name, "events" .= map eventJSON events] | Track name events <- sorted]
-        , "omissions" .= if null allEvents then [object ["reason" .= emptyReason]] else gaps ]
+        , "omissions" .= if null allEvents then [object ["reason" .= emptyReason]] else gaps ] ++ referenceFields refs)
       diagram = unlines (["@startuml", intercalate " / " ["title " ++ scenario,binding,protocol]] ++
                 map (\person -> "participant \"" ++ person ++ "\" as " ++ alias person) observed ++
                 renderTracks alias sorted ++ ["@enduml"])

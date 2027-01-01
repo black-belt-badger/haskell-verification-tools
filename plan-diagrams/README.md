@@ -369,6 +369,38 @@ fails the build.
 See the [bounded Hekate fixture](../checks/c4-views/README.md) for a
 recipe and both protocol versions.
 
+### Carry requirement references from an observed run
+
+A transcript producer can supply `requirementReferences` explicitly.
+Each entry points from a recorded request, reply or notification to
+one versioned requirement declaration.
+
+~~~json
+{
+  "event": "portable/reply",
+  "requirement": {
+    "id": "HK-PORT-01",
+    "repository": "diagram-fixture/requirements",
+    "revision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "path": "packages/hekate-shared/src/Hekate/Contract.hs",
+    "line": 24
+  }
+}
+~~~
+
+The revision names the owning declaration and may differ from the
+observed executable's checkout. The capture must name an actual
+interaction event. Repository C4 indexes retain mappings for the
+relationships shown in each view. Project composition carries them
+through the pinned scenario and Pages applies its repository audience
+rules to the requirement source as well. A run with no mapping has
+no requirement reference field. These references record which
+requirement the observation concerns. The source declaration owns
+the obligation, and the observation retains its original scope.
+
+See the [bounded requirements replay](../checks/c4-requirements/README.md)
+for a synthetic Hekate example.
+
 ## Generate a C4 component view from executable wiring
 
 The `Verification.Diagrams.Wiring` library in `plan-diagrams` supports
