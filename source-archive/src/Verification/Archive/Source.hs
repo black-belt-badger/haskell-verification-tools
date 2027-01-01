@@ -2,7 +2,7 @@
 -- See LICENSE and README.md for the pinned source references.
 module Verification.Archive.Source
   ( Policy(..), Archive, againstSource, againstReference, fileNames
-  , stageArchive, copyArchive
+  , readStackDistribution, stageArchive, copyArchive
   ) where
 
 import qualified Codec.Compression.Zlib.Internal as Zlib
@@ -70,6 +70,11 @@ againstSource policy root top paths candidate = do
 
 fileNames :: Archive -> [FilePath]
 fileNames (Archive _ members) = [name | (name, Regular _ _) <- Map.toList members]
+
+-- | Read a Stack source distribution using the bounded reader that
+-- accepts both regular and executable package files.
+readStackDistribution :: FilePath -> IO Archive
+readStackDistribution = readArchive Ollama
 
 -- | Create a new staging directory. The caller owns its parent and
 -- keeps it quiescent. Delete this directory if writing or cancellation fails.
