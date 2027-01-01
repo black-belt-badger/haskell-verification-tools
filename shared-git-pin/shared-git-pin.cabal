@@ -1,0 +1,29 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           shared-git-pin
+version:        0.1.0.0
+synopsis:       Check one shared Git dependency pin across Stack and npm
+build-type:     Simple
+extra-source-files:
+    README.md
+
+executable shared-git-pin
+  main-is: Main.hs
+  other-modules:
+      Paths_shared_git_pin
+  hs-source-dirs:
+      app
+  ghc-options: -Wall -Wcompat -Werror
+  build-depends:
+      aeson
+    , base
+    , bytestring
+    , cabal-origin
+    , containers
+    , directory
+    , yaml
+  default-language: Haskell2010
