@@ -39,6 +39,7 @@ data Input
   | Sequence FilePath String
   | C4 C4View (Maybe (FilePath, String))
   | ComposeDeployment FilePath ComposeScope
+  | ComposeContext (Maybe (FilePath, ComposeScope))
   | KubernetesDeployment FilePath KubernetesScope
   | TerraformDeployment FilePath TerraformScope
   | ImageJoins FilePath FilePath KubernetesScope String
@@ -59,6 +60,7 @@ instance FromJSON View where
           View name <$> input
         component = ComponentInput <$> o .: "plan" <*> o .: "package" <*> o .: "component" <*> o .: "configuration"
         capture = (,) <$> o .: "transcript" <*> o .: "run"
+        composeScope = ComposeScope <$> o .: "configuration" <*> o .: "profiles" <*> o .: "files"
     case kind of
       "dependencies" -> parse 6 (Dependencies <$> component)
       "modules" -> parse 8 (Modules <$> component <*> o .: "inventory" <*> o .: "captures")
@@ -66,8 +68,9 @@ instance FromJSON View where
       "c4-containers" | KM.size o == 2 -> parse 2 (pure (C4 Containers Nothing))
                       | otherwise -> parse 4 (C4 Containers . Just <$> capture)
       "c4-dynamic" -> parse 5 (C4 <$> (Dynamic <$> o .: "track") <*> (Just <$> capture))
-      "c4-compose" -> parse 6 (ComposeDeployment <$> o .: "capture" <*>
-        (ComposeScope <$> o .: "configuration" <*> o .: "profiles" <*> o .: "files"))
+      "c4-compose" -> parse 6 (ComposeDeployment <$> o .: "capture" <*> composeScope)
+      "c4-context" | KM.size o == 2 -> parse 2 (pure (ComposeContext Nothing))
+                   | otherwise -> parse 6 (ComposeContext . Just <$> ((,) <$> o .: "capture" <*> composeScope))
       "c4-kubernetes" -> parse 6 (KubernetesDeployment <$> o .: "capture" <*>
         (KubernetesScope <$> o .: "configuration" <*> o .: "defaultNamespace" <*> o .: "files"))
       "c4-terraform" -> parse 5 (TerraformDeployment <$> o .: "capture" <*>
@@ -83,6 +86,7 @@ inputFiles (Modules (ComponentInput plan _ _ _) inventory captures) = [plan, inv
 inputFiles (Sequence transcript _) = [transcript]
 inputFiles (C4 _ source) = maybe [] (pure . fst) source
 inputFiles (ComposeDeployment capture _) = [capture]
+inputFiles (ComposeContext source) = maybe [] (pure . fst) source
 inputFiles (KubernetesDeployment capture _) = [capture]
 inputFiles (TerraformDeployment capture _) = [capture]
 inputFiles (ImageJoins capture receipts _ _) = [capture,receipts]
@@ -93,6 +97,7 @@ sourceName (Modules _ _ _) = "modules.puml"
 sourceName (Sequence _ _) = "sequence.puml"
 sourceName (C4 view _) = c4Source view ++ ".puml"
 sourceName (ComposeDeployment _ _) = "c4-compose.puml"
+sourceName (ComposeContext _) = "c4-context.puml"
 sourceName (KubernetesDeployment _ _) = "c4-kubernetes.puml"
 sourceName (TerraformDeployment _ _) = "c4-terraform.puml"
 sourceName (ImageJoins _ _ _ _) = "c4-image-joins.puml"

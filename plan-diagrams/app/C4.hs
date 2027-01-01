@@ -1,7 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 module C4 (C4View(..), c4Source, c4View, c4Input, c4Include,
-           quoted, macro, relationship, composeIdentifier, imageReference, composeConditions,
+           quoted, macro, relationship, composeIdentifier, contextIdentifier, imageReference, composeConditions,
            kubernetesPodTypes, terraformIdentifier, terraformAddress, terraformActions) where
 
 import Control.Monad (guard, unless)
@@ -25,6 +25,7 @@ c4Source (Dynamic _) = "c4-dynamic"
 
 c4Include :: String -> String
 c4Include "c4-dynamic" = "!include <C4/C4_Dynamic>"
+c4Include "c4-context" = "!include <C4/C4_Context>"
 c4Include "c4-compose" = "!include <C4/C4_Deployment>"
 c4Include "c4-kubernetes" = "!include <C4/C4_Deployment>"
 c4Include "c4-terraform" = "!include <C4/C4_Deployment>"
@@ -124,6 +125,9 @@ composeIdentifier :: String -> Bool
 composeIdentifier value = not (null value) &&
   all (\c -> isAscii c && (isAlphaNum c || elem c ("-._" :: String))) value
 
+contextIdentifier :: String -> Bool
+contextIdentifier value = length value <= 128 && token value && composeIdentifier value
+
 imageReference :: String -> Bool
 imageReference ref = length ref <= 512 && case break (== '@') ref of
   (tag, []) -> validName tag
@@ -161,16 +165,28 @@ c4Input kind bytes = case lines (C.unpack bytes) of
     case words title of
       ["title",scenario,"/",scope] -> guard (all token [scenario,scope] && title == unwords (words title))
       _ -> Nothing
-    let nodeMacro = if elem kind ["c4-compose","c4-kubernetes","c4-terraform","c4-image-joins"] then "Deployment_Node" else "Container"
-        (nodes,edges) = span ((nodeMacro ++ "(") `isPrefixOf`) (reverse body)
+    let nodeMacro :: String
+        nodeMacro
+          | kind == "c4-context" = "System"
+          | elem kind ["c4-compose","c4-kubernetes","c4-terraform","c4-image-joins"] = "Deployment_Node"
+          | otherwise = "Container"
+        (nodes,edges) = span (not . ("Rel(" `isPrefixOf`)) (reverse body)
     ids <- traverse (node nodeMacro) nodes
     let aliases = S.fromList ids
     guard (not (null ids) && S.size aliases == length ids)
+    guard (kind /= "c4-context" || (take 1 ids == ["c1"] && length ids > 1 &&
+      map (arguments "Rel") edges ==
+        [Just ["c1",ident,quoted "Declares external link",quoted "Compose configuration"] | ident <- drop 1 ids]))
     guard (and (zipWith (edge aliases) [1 :: Int ..] edges))
     pure (C.pack (unlines (["@startuml",library,"!pragma layout smetana","skinparam defaultFontName DejaVu Sans",title] ++
                           nodes ++ edges ++ ["@enduml"])))
   _ -> Nothing
   where
+    node "System" line = case (arguments "System" line, arguments "System_Ext" line) of
+      (Just ["c1",label,"\"Compose project\""],_) | contextLabel label -> Just "c1"
+      (_,Just [ident,label,"\"External Compose link target\""])
+        | ident /= "c1" && validAlias ident && contextLabel label -> Just ident
+      _ -> Nothing
     node "Deployment_Node" line = case arguments "Deployment_Node" line of
       Just [ident,label,"\"Terraform resource\"",description]
         | kind == "c4-terraform", validAlias ident
@@ -200,6 +216,8 @@ c4Input kind bytes = case lines (C.unpack bytes) of
     edge aliases n line = case arguments "Rel" line of
       Just [from,to,label,binding] -> from /= to && all (\name -> S.member name aliases) [from,to] &&
         case kind of
+          "c4-context" -> from == "c1" && label == quoted "Declares external link" &&
+            binding == quoted "Compose configuration"
           "c4-compose" -> elem binding (map quoted ["Required","Optional"]) &&
             elem label (map (quoted . ("Startup " ++)) composeConditions)
           "c4-kubernetes" -> label == quoted "Selects pod labels" && binding == quoted "Declared routing"
@@ -216,6 +234,7 @@ c4Input kind bytes = case lines (C.unpack bytes) of
         _ -> False
       _ -> False
     quotedToken = maybe False token . unquote
+    contextLabel = maybe False contextIdentifier . unquote
     composeLabel = maybe False composeIdentifier . unquote
     unquote ('"':rest) | '"':value <- reverse rest = Just (reverse value)
     unquote _ = Nothing

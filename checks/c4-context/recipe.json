@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "deployment",
+      "kind": "c4-context",
+      "capture": "compose.json",
+      "configuration": "contract",
+      "profiles": ["contract"],
+      "files": ["compose.yaml", "external.yaml"]
+    },
+    {"name": "library", "kind": "c4-context"}
+  ]
+}

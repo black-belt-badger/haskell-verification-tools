@@ -6,7 +6,7 @@ module Main (main) where
 import Build (ComponentInput(..), Destination(..), Input(..), buildViews)
 import C4 (c4Source, c4View)
 import C4Project (composeC4)
-import ComposeDeployment (composeDeployment)
+import ComposeDeployment (composeContext, composeDeployment)
 import Composition (compose)
 import Control.Exception (bracketOnError)
 import Control.Monad (unless)
@@ -185,6 +185,9 @@ projectView project captures revision input destination = case input of
   ComposeDeployment file scope -> do
     (evidence, diagram) <- composeDeployment (captures </> file) revision scope
     writeOutputs destination evidence [("c4-compose.puml", source') | Just source' <- [diagram]]
+  ComposeContext sourceCapture -> do
+    (evidence, diagram) <- composeContext revision (fmap (\(file, scope) -> (captures </> file, scope)) sourceCapture)
+    writeOutputs destination evidence [("c4-context.puml", source') | Just source' <- [diagram]]
   KubernetesDeployment file scope -> do
     (evidence, diagram) <- kubernetesDeployment (captures </> file) revision scope
     writeOutputs destination evidence [("c4-kubernetes.puml", source') | Just source' <- [diagram]]

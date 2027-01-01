@@ -364,8 +364,7 @@ A `c4-containers` entry with only `kind` and `name` records
 `no-runtime-evidence`. Use it for library-only builds. A skipped
 test or a dynamic track with no supported interactions also produces
 omission evidence. A declared missing, invalid or stale transcript
-fails the build. System context, component containment, other deployment
-adapters and cross-repository runtime joins remain tracked in
+fails the build. Component containment remains tracked in
 [#16](https://github.com/black-belt-badger/haskell-verification-tools/issues/16).
 
 See the [bounded Hekate fixture](../checks/c4-views/README.md) for a
@@ -403,6 +402,27 @@ from the output. The renderer uses the bundled C4 deployment macros.
 
 See the [bounded Compose fixture](../checks/compose-deployment/README.md)
 for the default profile, a profile-enabled test double, and a startup override.
+
+## Generate a declared C4 system context view
+
+Use a `c4-context` view with the same `capture`, `configuration`, `profiles`
+and `files` as the Compose deployment view. The resolved Compose project
+name identifies the system in that configuration. Explicit
+[`external_links` declarations](https://docs.docker.com/reference/compose-file/services/#external_links)
+identify named external participants. Each project-to-participant link
+preserves the service, alias and source entry of every supporting
+declaration. It records declared configuration, with no observed traffic
+or inferred people. Internal identities and competing aliases are omitted.
+
+Without a distinct external link the build writes omission evidence and
+removes any obsolete context diagram. A view with only `kind` and `name`
+records `no-system-boundary`. Use that form for a library or executable
+without a machine-consumed boundary. A configured capture must match its
+checkout, files and profiles. The normal build, versioned write and
+drift-check commands generate the evidence index and, where supported,
+PlantUML and offline SVG. This adapter currently consumes Compose captures.
+
+See the [bounded Hekate fixture](../checks/c4-context/README.md).
 
 ## Generate a declared Kubernetes deployment view
 
