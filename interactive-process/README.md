@@ -18,8 +18,9 @@ For compiler invocations with no input and one combined log, see the
 ## Run from a clean checkout
 
 Use Stack 3.11.1, GHC 9.10.3 and cabal-install 3.16.1.0. The Linux runner
-needs `pidfd_open` (kernel 5.3 or later and the glibc `sys/pidfd.h` header,
-available on Ubuntu 24.04). Tests inspect `/proc`. The replay also needs
+needs `pidfd_open` (kernel and Linux headers 5.3 or later). It opens the
+descriptor through the syscall, so the build also works with Ubuntu 22.04's
+glibc. Tests inspect `/proc`. The replay also needs
 Bash, Git, GNU sed, tar, gzip and public network access to build the pinned fixtures.
 
 ```sh
@@ -126,6 +127,27 @@ Tests also use `directory`. Compared with `fea52dc`, locked Stack
 `ls dependencies` grew from 108 to 109 entries, solely this local package.
 The two application builds are isolated replay costs. Neither application
 nor Quint is a dependency of the helper.
+
+## Coordinate an independent peer and a contracts child
+
+The [synthetic supervisor](../checks/peer-coordination/fixture/Main.hs)
+opens the peer scope first and waits for its readiness marker. It opens
+the contracts scope only after the peer requests a command. The supervisor
+passes the exact result back to the peer and waits for its acknowledgement.
+Setup refusal leaves contracts unlaunched. In the cancellation and timeout
+cases, both child leaders are reaped and all six pipes close.
+
+The example uses deliberately small line-based control messages. Keep the
+consumer's wire observations and verdicts in the independent peer. A
+consumer with larger outputs needs concurrent draining throughout the
+interaction. The example uses no socket, TLS service, network or QEMU
+guest. Trading Client's Ubuntu 22.04 compiler setup is covered by the
+hosted replay. Its Debian guest kernel and packaged transport acceptance
+remain downstream checks. [Trading Client peer audit](https://github.com/black-belt-badger/alpaca-trading-client/blob/aa3e05c10e84aad0b91d454289487d5b5fca9671/test/PEER-AUDIT.md)
+
+Run `checks/peer-coordination/replay.sh --local` for the offline
+fixture or `--pin` from a landed checkout for a clean external Stack
+consumer.
 
 [quint-process-hs]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/quint-tlc/src/Verification/Quint/Process.hs
 [interactive-process-replay-sh]: https://github.com/black-belt-badger/haskell-verification-tools/blob/856ea69e0a13e25df4986a1c2e8003d98433879d/checks/interactive-process/replay.sh

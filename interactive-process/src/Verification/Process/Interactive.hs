@@ -1,4 +1,3 @@
-{-# LANGUAGE CApiFFI #-}
 {-# LANGUAGE TypeApplications #-}
 module Verification.Process.Interactive
   ( Pipes, childInput, childOutput, childError
@@ -86,7 +85,7 @@ watchLeader pid = do
   bracket open closeFd threadWaitRead
   killGroup pid
 
-foreign import capi unsafe "sys/pidfd.h pidfd_open"
+foreign import ccall unsafe "hvt_pidfd_open"
   pidfdOpen :: CPid -> CUInt -> IO CInt
 
 killGroup :: CPid -> IO ()

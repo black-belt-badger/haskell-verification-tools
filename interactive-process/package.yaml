@@ -11,6 +11,7 @@ dependencies:
   - unix
 library:
   source-dirs: src
+  c-sources: cbits/pidfd.c
   exposed-modules: [Verification.Process.Interactive]
 tests:
   interactive-tests:
